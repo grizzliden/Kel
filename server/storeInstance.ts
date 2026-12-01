@@ -7,6 +7,10 @@ let store: StoreFactory | null = null;
 
 export function getStore(): StoreFactory {
   if (!store) {
+    if (process.env.VERCEL && !config.useSupabase) {
+      // На Vercel файловая система только для чтения и не сохраняется между вызовами.
+      throw new Error('На Vercel нужен Supabase: задайте SUPABASE_URL, SUPABASE_ANON_KEY и SUPABASE_SERVICE_ROLE_KEY');
+    }
     store = config.useSupabase
       ? createSupabaseStore({ url: config.supabaseUrl, anonKey: config.supabaseAnonKey, serviceKey: config.supabaseServiceKey || undefined })
       : createFileStore(process.env.DATA_FILE === ':memory:' ? null : config.dataFile);
