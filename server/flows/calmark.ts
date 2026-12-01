@@ -1,7 +1,7 @@
 // Сценарий записи к барберу: поиск слота → сверка с ежедневником → запись/передача шага → календарь.
 import type { CalendarEvent, Errand, ErrandOption } from '../../shared/types.js';
 import { addDays, dowSun, humanDate, inDay, localToISO, minutesOfDay, onDay, relativeDay } from '../../shared/time.js';
-import { createErrand, createEvent, eventsOnDay, isFree, updateErrand } from '../domain.js';
+import { createErrand, createEvent, eventsOnDay, freeTime, isFree, updateErrand } from '../domain.js';
 import { book, catalog, findSlots, resolveMaster, resolveService, type CalmarkMaster, type CalmarkService } from '../integrations/calmark.js';
 import type { UserStore } from '../store/types.js';
 import { config } from '../config.js';
@@ -78,15 +78,20 @@ export async function requestBarber(s: UserStore, req: BarberRequest) {
 
   const r = await fittingSlots(c, req.date, req.after, req.before);
   if (r.kind === 'handoff') {
+    // Подсказка: когда вы свободны в нужный день (с учётом длительности услуги)
+    const free = (await freeTime(s, req.date, req.after ?? '08:00', req.before ?? '21:00', c.service.duration_min))
+      .map((w) => `${w.start}–${w.end}`);
+    const freeTxt = free.length ? `Вы свободны ${inDay(req.date)}: ${free.join(', ')}.` : `${cap(inDay(req.date))} в этом промежутке у вас всё занято.`;
     const e = await updateErrand(s, errand.id, {
       status: 'needs_user_action', handoff_url: r.url,
-      question: `${r.reason}. Шаги: ${r.steps.join(' → ')}`,
+      result: { ...errand.result, free_windows: free },
+      question: `${freeTxt} ${r.reason}. Шаги: ${r.steps.join(' → ')}`,
       options: [
         { id: 'booked_confirmed', label: 'Я записался, Calmark подтвердил', payload: { date: req.date } },
         { id: 'booked_pending', label: 'Отправил, ждёт подтверждения', payload: { date: req.date } },
       ],
     }, r.reason);
-    return { status: 'handoff' as const, errand: e, message: `${r.reason}. Открыл поручение со ссылкой и шагами — время выберите на Calmark, потом отметьте результат.` };
+    return { status: 'handoff' as const, errand: e, message: `${freeTxt} Время выберите на странице Calmark — ссылка в «Поручениях». Потом нажмите «Я записался».` };
   }
 
   if (r.slots.length) {
