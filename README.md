@@ -84,7 +84,7 @@ node tests/e2e.mjs http://localhost:8790 ./shots
 **Важно:** в аккаунтах Supabase и Vercel, подключённых к этой сессии, есть проекты другого приложения. Их не трогали. Для «Помощника» нужен **отдельный** проект.
 
 1. Создайте новый проект Supabase. Выполните `supabase/migrations/0001_init.sql` в SQL Editor. В Auth отключите регистрацию (Disable signups) и создайте своего пользователя вручную.
-2. Создайте новый проект Vercel из этого репозитория. Задайте переменные из `.env.example`: `SUPABASE_*`, `ALLOWED_EMAILS`, `SESSION_SECRET`, `CRON_SECRET` и нужные ключи интеграций.
+2. Создайте новый проект Vercel из этого репозитория. Задайте переменные: обязательно `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ALLOWED_EMAILS`; по желанию `CRON_SECRET` (без него фоновые проверки не запускаются) и ключи интеграций. `SESSION_SECRET` с Supabase не нужен.
 3. `vercel.json` уже настраивает функцию `/api`, SPA-маршруты и cron. На бесплатном плане Vercel cron запускается раз в сутки, поэтому для «Поймай окошко» каждые 10–15 минут нужен план Pro или внешний планировщик, который вызывает `GET /api/cron/tick` с заголовком `Authorization: Bearer $CRON_SECRET`.
 
 Деплой на Vercel из этой сессии не проверялся.
