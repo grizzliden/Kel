@@ -1,7 +1,8 @@
 // Конфигурация из переменных окружения. Ключи живут только на сервере.
 import type { IntegrationStatus } from '../shared/types.js';
 
-const env = (k: string) => (process.env[k] ?? '').trim();
+// Пробелы, переносы и случайные кавычки вокруг значения отбрасываются.
+const env = (k: string) => (process.env[k] ?? '').trim().replace(/^["'`]+|["'`]+$/g, '').trim();
 
 export const config = {
   get production() { return env('NODE_ENV') === 'production'; },
@@ -102,4 +103,10 @@ export function integrations(): IntegrationStatus[] {
       note: c.googleMapsKey ? 'Google Routes API с пробками' : 'Оценка без карт (30 мин), помечена как тест',
     },
   ];
+}
+
+/** Отпечаток ключа для диагностики: начало, длина, последние 4 символа. Сам ключ не раскрывается. */
+export function keyFingerprint(k: string) {
+  if (!k) return null;
+  return { start: k.slice(0, 10), length: k.length, end: k.slice(-4), hasSpaces: /\s/.test(k) };
 }

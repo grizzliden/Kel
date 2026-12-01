@@ -7,7 +7,7 @@ import { relativeDay, toLocalDate } from '../shared/time.js';
 import { handleMessage, recentHistory } from './assistant/index.js';
 import { errandAction } from './assistant/tools.js';
 import { authenticate, checkPassword, issueLocalToken } from './auth.js';
-import { config, integrations } from './config.js';
+import { config, integrations, keyFingerprint } from './config.js';
 import { createEvent, createTask, listEvents, openTasks, updateEvent, updateErrand } from './domain.js';
 import { briefing } from './flows/briefing.js';
 import { checkWatch } from './flows/calmark.js';
@@ -142,7 +142,12 @@ app.use('*', async (c, next) => {
   await next();
 });
 
-app.get('/me', async (c) => c.json({ settings: await c.get('store').getSettings() }));
+app.get('/me', async (c) =>
+  c.json({
+    settings: await c.get('store').getSettings(),
+    keys: { anthropic: keyFingerprint(config.anthropicKey), openai: keyFingerprint(config.openaiKey) },
+  }),
+);
 
 const SettingsSchema = z.object({
   assistant_name: z.string().min(1).max(40),

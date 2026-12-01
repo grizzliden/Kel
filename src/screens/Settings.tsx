@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Settings } from '../../shared/types';
 import { useApp } from '../App';
 import { ModeChip } from '../components/Bits';
@@ -9,6 +9,8 @@ export function SettingsScreen() {
   const { settings, setSettings, cfg, toast, goto } = useApp();
   const [s, set] = useState<Settings>(settings);
   const [busy, setBusy] = useState(false);
+  const [keys, setKeys] = useState<Record<string, null | { start: string; length: number; end: string; hasSpaces: boolean }>>({});
+  useEffect(() => { api('/me').then((r) => setKeys(r.keys ?? {})).catch(() => {}); }, []);
   const upd = <K extends keyof Settings>(k: K, v: Settings[K]) => set((x) => ({ ...x, [k]: v }));
 
   async function save() {
@@ -70,6 +72,24 @@ export function SettingsScreen() {
             <ModeChip mode={i.mode} />
           </div>
         ))}
+      </div>
+      <div className="card">
+        <h2>Ключи на сервере</h2>
+        {([['anthropic', 'Anthropic (Claude)', 'sk-ant-api03-'], ['openai', 'OpenAI (речь)', 'sk-proj-']] as const).map(([k, label, prefix]) => {
+          const f = keys[k];
+          return (
+            <div key={k} className="row">
+              <div className="main">
+                <div className="title">{label}</div>
+                <div className="meta tnum">
+                  {f ? `${f.start}… · ${f.length} символов · …${f.end}${f.hasSpaces ? ' · ⚠️ есть пробелы' : ''}` : 'не задан'}
+                  {f && !f.start.startsWith(prefix.slice(0, 7)) ? ` · ⚠️ ожидается начало ${prefix}` : ''}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        <p className="sub" style={{ fontSize: 13 }}>Сравните последние 4 символа с ключом в консоли сервиса.</p>
       </div>
       <button className="btn block" onClick={() => signOut()}>Выйти</button>
       <p className="sub" style={{ textAlign: 'center', fontSize: 13, marginTop: 16 }}>Версия {__BUILD__} UTC</p>
