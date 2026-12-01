@@ -44,30 +44,92 @@ export async function startServerRecording(): Promise<Recorder> {
   };
 }
 
-/** Встроенное распознавание (Web Speech API, ru-RU) с промежуточным текстом. */
-export function startBrowserRecognition(onPartial: (t: string) => void): Recorder {
+const SR_ERRORS: Record<string, string> = {
+  'not-allowed': 'Нет доступа к микрофону или распознаванию. Разрешите в Настройки → Safari → Микрофон / Распознавание речи',
+  'service-not-allowed': 'Распознавание речи недоступно в этом режиме Safari. Используйте диктовку на клавиатуре',
+  'audio-capture': 'Микрофон недоступен',
+  network: 'Распознавание речи требует интернет',
+  'language-not-supported': 'Русский язык распознавания недоступен на устройстве',
+};
+
+/**
+ * Встроенное распознавание (Web Speech API, ru-RU).
+ * iOS: запускать только прямо в обработчике нажатия; Safari сам останавливает распознавание
+ * после паузы — тогда вызывается onAutoEnd, а stop() возвращает уже собранный текст.
+ */
+export function startBrowserRecognition(onPartial: (t: string) => void, onAutoEnd?: () => void): Recorder {
   const r = new SR();
   r.lang = 'ru-RU';
   r.interimResults = true;
   r.continuous = true;
   let finalText = '';
   let interim = '';
-  let resolveFn: ((t: string) => void) | null = null;
+  let ended = false;
+  let error: string | null = null;
+  let waiter: { resolve: (t: string) => void; reject: (e: Error) => void } | null = null;
+  let stopping = false;
+  const text = () => (finalText + interim).trim();
+  const finish = () => {
+    ended = true;
+    if (waiter) {
+      const w = waiter;
+      waiter = null;
+      if (!text() && error) w.reject(new Error(SR_ERRORS[error] ?? `ошибка ${error}`));
+      else w.resolve(text());
+    } else if (!stopping) onAutoEnd?.();
+  };
   r.onresult = (e: any) => {
     interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
       if (e.results[i].isFinal) finalText += e.results[i][0].transcript + ' ';
       else interim += e.results[i][0].transcript;
     }
-    onPartial((finalText + interim).trim());
+    onPartial(text());
   };
-  r.onend = () => resolveFn?.((finalText + interim).trim());
-  r.onerror = () => resolveFn?.((finalText + interim).trim());
+  r.onerror = (e: any) => { if (e.error !== 'no-speech' && e.error !== 'aborted') error = e.error; };
+  r.onend = finish;
   r.start();
   return {
-    cancel: () => { resolveFn = null; try { r.abort(); } catch { /* */ } },
-    stop: () => new Promise((resolve) => { resolveFn = resolve; try { r.stop(); } catch { resolve((finalText + interim).trim()); } }),
+    cancel: () => { stopping = true; waiter = null; try { r.abort(); } catch { /* */ } },
+    stop: () =>
+      new Promise((resolve, reject) => {
+        stopping = true;
+        if (ended) {
+          if (!text() && error) reject(new Error(SR_ERRORS[error] ?? `ошибка ${error}`));
+          else resolve(text());
+          return;
+        }
+        waiter = { resolve, reject };
+        try { r.stop(); } catch { /* */ }
+        // Safari иногда не присылает onend — не ждём бесконечно
+        setTimeout(() => { if (waiter) { waiter = null; resolve(text()); } }, 3000);
+      }),
   };
+}
+
+// Запуск записи прямо в обработчике нажатия (требование iOS), до открытия окна помощника.
+interface PreStarted { rec: Promise<Recorder>; hooks: { partial: (t: string) => void; autoEnd: () => void } }
+let preStarted: PreStarted | null = null;
+
+export function preStartVoice(mode: VoiceMode) {
+  if (mode === 'none') return;
+  const hooks = { partial: (_t: string) => {}, autoEnd: () => {} };
+  try {
+    const rec = mode === 'server'
+      ? startServerRecording()
+      : Promise.resolve(startBrowserRecognition((t) => hooks.partial(t), () => hooks.autoEnd()));
+    rec.catch(() => {});
+    preStarted = { rec, hooks };
+  } catch (e) {
+    preStarted = { rec: Promise.reject(e), hooks };
+    preStarted.rec.catch(() => {});
+  }
+}
+
+export function takePreStarted(): PreStarted | null {
+  const p = preStarted;
+  preStarted = null;
+  return p;
 }
 
 export function speak(text: string) {

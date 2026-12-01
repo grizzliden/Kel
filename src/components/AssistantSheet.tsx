@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AssistantReply, ChatMessage } from '../../shared/types';
 import { useApp } from '../App';
 import { api, post } from '../lib/api';
-import { imageToBase64, speak, startBrowserRecognition, startServerRecording, voiceMode, type Recorder } from '../lib/voice';
+import { imageToBase64, speak, startBrowserRecognition, startServerRecording, takePreStarted, voiceMode, type Recorder } from '../lib/voice';
 import { IconImage, IconMic, IconSend, IconStop } from './Icons';
 import { Sheet } from './Sheet';
 
@@ -17,6 +17,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
   const [partial, setPartial] = useState('');
   const [shot, setShot] = useState<null | { id: string; extracted: any; error: string | null }>(null);
   const rec = useRef<Recorder | null>(null);
+  const preRef = useRef<ReturnType<typeof takePreStarted> | undefined>(undefined);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const mode = voiceMode(cfg.serverStt);
@@ -26,13 +27,28 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
     api<{ messages: ChatMessage[] }>('/assistant/history')
       .then((r) => setMsgs(r.messages.map((m) => ({ role: m.role, content: m.content, actions: m.meta?.actions, engine: m.meta?.engine }))))
       .catch(() => {});
-    if (startVoice && mode !== 'none') startRec();
+    if (startVoice && mode !== 'none') {
+      if (preRef.current === undefined) preRef.current = takePreStarted();
+      const pre = preRef.current;
+      if (pre) {
+        pre.hooks.partial = setPartial;
+        pre.hooks.autoEnd = () => stopRef.current();
+        pre.rec.then((r) => { rec.current = r; setRecording(true); }).catch(micError);
+      }
+    }
     return () => rec.current?.cancel();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [msgs, busy, shot]);
 
-  async function send(t: string) {
+  const stopRef = useRef<() => void>(() => {});
+  stopRef.current = () => { void stopRec(); };
+
+  function micError(e: any) {
+    toast(e?.name === 'NotAllowedError' ? 'Разрешите доступ к микрофону: Настройки → Safari → Микрофон' : `Микрофон: ${e?.message ?? e}`);
+  }
+
+  async function send(t: string, fromVoice = false) {
     const clean = t.trim();
     if (!clean || busy) return;
     setMsgs((m) => [...m, { role: 'user', content: clean }]);
@@ -40,7 +56,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
     try {
       const r = await post<AssistantReply>('/assistant', { text: clean });
       setMsgs((m) => [...m, { role: 'assistant', content: r.reply, actions: r.actions, engine: r.engine }]);
-      if (settings.speak_replies) speak(r.reply);
+      if (fromVoice && settings.speak_replies) speak(r.reply);
       if (r.actions.length) refresh();
     } catch (e: any) {
       setMsgs((m) => [...m, { role: 'assistant', content: `Ошибка: ${e.message}` }]);
@@ -50,10 +66,10 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
   async function startRec() {
     try {
       window.speechSynthesis?.cancel();
-      rec.current = mode === 'server' ? await startServerRecording() : startBrowserRecognition(setPartial);
+      rec.current = mode === 'server' ? await startServerRecording() : startBrowserRecognition(setPartial, () => stopRef.current());
       setRecording(true);
     } catch (e: any) {
-      toast(e.name === 'NotAllowedError' ? 'Разрешите доступ к микрофону в настройках Safari' : `Микрофон: ${e.message}`);
+      micError(e);
     }
   }
   async function stopRec() {
@@ -65,7 +81,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
     try {
       const t = await r.stop();
       setBusy(false);
-      if (t) await send(t);
+      if (t) await send(t, true);
       else toast('Не расслышал — попробуйте ещё раз');
     } catch (e: any) { setBusy(false); toast(`Распознавание: ${e.message}`); }
   }

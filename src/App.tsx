@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS } from '../shared/types';
 import { AssistantSheet } from './components/AssistantSheet';
 import { EventEditor } from './components/EventEditor';
 import { IconCal, IconErrands, IconMic, IconTasks, IconToday } from './components/Icons';
+import { preStartVoice, voiceMode } from './lib/voice';
 import { api, isSignedIn, loadConfig, setUnauthorizedHandler, signIn, type AppConfig } from './lib/api';
 import { CalendarScreen } from './screens/Calendar';
 import { ErrandsScreen } from './screens/Errands';
@@ -108,7 +109,7 @@ function Shell({ cfg }: { cfg: AppConfig }) {
         {tab === 'errands' && <ErrandsScreen focusId={tabArg} />}
         {tab === 'settings' && <SettingsScreen />}
       </main>
-      <button className="mic-fab" aria-label="Сказать помощнику" onClick={() => setAssistant({ voice: true })}><IconMic /></button>
+      <button className="mic-fab" aria-label="Сказать помощнику" onClick={() => { preStartVoice(voiceMode(cfg.serverStt)); setAssistant({ voice: true }); }}><IconMic /></button>
       <div className="tabbar">
         <nav>
           {([['today', 'Сегодня', IconToday], ['calendar', 'Календарь', IconCal], ['tasks', 'Задачи', IconTasks], ['errands', 'Поручения', IconErrands]] as const).map(([k, label, Icon]) => (
