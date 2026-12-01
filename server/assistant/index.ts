@@ -14,6 +14,20 @@ export async function recentHistory(s: UserStore, limit = 16): Promise<ChatMessa
   return rows.reverse();
 }
 
+/** Причина ошибки Claude — коротко и по-русски, без секретов. */
+export function explainAiError(e: any): string {
+  const status = e?.status ?? e?.cause?.status;
+  const msg = String(e?.error?.error?.message ?? e?.message ?? '').slice(0, 160);
+  if (status === 401) return 'ключ ANTHROPIC_API_KEY не принят — проверьте, что он начинается на sk-ant- и скопирован целиком';
+  if (status === 403) return 'у ключа нет доступа к API';
+  if (/credit balance|billing|purchase credits/i.test(msg)) return 'на счёте Anthropic нет средств — пополните Billing в console.anthropic.com';
+  if (status === 404) return `модель недоступна для вашего ключа: ${msg}`;
+  if (status === 429) return 'превышен лимит запросов, попробуйте через минуту';
+  if (status === 529 || status >= 500) return 'сервис Anthropic перегружен, попробуйте позже';
+  if (status === 400) return `запрос отклонён: ${msg}`;
+  return msg || 'неизвестная ошибка';
+}
+
 export async function handleMessage(s: UserStore, text: string): Promise<AssistantReply> {
   const clean = text.trim().slice(0, 4000);
   if (!clean) return { reply: 'Не расслышал. Повторите, пожалуйста.', actions: [], engine: 'local' };
@@ -44,7 +58,7 @@ export async function handleMessage(s: UserStore, text: string): Promise<Assista
         return out;
       }
       const r = await runLocal(s, clean, history);
-      out = { reply: `${r.reply} (ИИ недоступен: ответил локальный разбор)`, actions: r.actions, engine: 'local', pending: !!r.pending };
+      out = { reply: `${r.reply}\n\n⚠️ ИИ недоступен (${explainAiError(e)}) — ответил локальный разбор.`, actions: r.actions, engine: 'local', pending: !!r.pending };
       await s.insert('messages', { role: 'assistant', content: out.reply, meta: { engine: 'local', actions: out.actions, pending: r.pending } });
       return out;
     }
