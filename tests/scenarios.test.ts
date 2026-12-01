@@ -172,3 +172,18 @@ describe('звонки (тестовый режим)', () => {
     expect(r.reply).toMatch(/Записали/);
   });
 });
+
+describe('Calmark handoff: время выбрано на сайте', () => {
+  it('«Я записался» с указанным временем → событие в календаре', async () => {
+    process.env.CALMARK_MODE = 'handoff';
+    await handleMessage(s, 'Запиши меня к Гасану на воскресенье после 12:00');
+    const [e] = await errands();
+    expect(e.status).toBe('needs_user_action');
+    const r = await errandAction(s, e, 'booked_confirmed', { time: '12:30' });
+    expect(r.errand.status).toBe('confirmed');
+    const [ev] = await events();
+    expect(toLocalTime(ev.start_at)).toBe('12:30');
+    expect(ev.source).toBe('calmark');
+    process.env.CALMARK_MODE = 'test';
+  });
+});

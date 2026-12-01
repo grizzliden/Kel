@@ -150,7 +150,7 @@ export async function bookSlot(s: UserStore, errandId: string, date: string, tim
 }
 
 /** Ответ пользователя по поручению (выбор варианта, «я записался», отмена). */
-export async function barberAction(s: UserStore, errand: Errand, optionId: string) {
+export async function barberAction(s: UserStore, errand: Errand, optionId: string, extra: { time?: string | null } = {}) {
   const opt = errand.options.find((o) => o.id === optionId);
   if (optionId === 'cancel') return { errand: await updateErrand(s, errand.id, { status: 'cancelled', options: [], question: null }, 'Отменено вами'), message: 'Отменил поручение.' };
   if (!opt) throw new Error('Такого варианта нет');
@@ -165,10 +165,11 @@ export async function barberAction(s: UserStore, errand: Errand, optionId: strin
   }
   if (optionId === 'booked_confirmed' || optionId === 'booked_pending') {
     const c = await ctx(s, { master: errand.params.master, service: errand.params.service });
-    const slot = errand.result?.slot ?? opt.payload;
+    const base = errand.result?.slot ?? opt.payload;
+    const slot = extra.time ? { ...base, time: extra.time } : base;
     if (!slot?.time) {
       // Время выбирали на Calmark — его нужно узнать у пользователя.
-      const e = await updateErrand(s, errand.id, { question: 'На какое время вы записались? Напишите помощнику, например: «записался на 14:30».' });
+      const e = await updateErrand(s, errand.id, { question: 'На какое время вы записались? Нажмите кнопку ещё раз и укажите время или скажите помощнику: «записался на 14:30».' });
       return { errand: e, message: e.question! };
     }
     const confirmed = optionId === 'booked_confirmed';

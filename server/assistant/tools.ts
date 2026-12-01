@@ -92,7 +92,7 @@ export const TOOL_DEFS: { name: string; description: string; input_schema: Schem
     input_schema: { type: 'object', properties: { question: str('Что узнать, со всеми деталями (модель, размер, район)'), area: str('Город/район') }, required: ['question'] },
   },
   { name: 'find_errands', description: 'Поручения и их итоги: что сказали по телефону, что нашли. Для «что мне сказали в сервисе…».', input_schema: { type: 'object', properties: { query: str('Слова для поиска (необязательно)') } } },
-  { name: 'errand_reply', description: 'Ответить по поручению: выбрать один из предложенных вариантов (option_id из find_errands).', input_schema: { type: 'object', properties: { errand_id: str('id поручения'), option_id: str('id варианта') }, required: ['errand_id', 'option_id'] } },
+  { name: 'errand_reply', description: 'Ответить по поручению: выбрать один из предложенных вариантов (option_id из find_errands). Для «booked_confirmed»/«booked_pending» передай time, если пользователь назвал время, на которое записался на Calmark.', input_schema: { type: 'object', properties: { errand_id: str('id поручения'), option_id: str('id варианта'), time: str('Время записи HH:mm (для booked_*)') }, required: ['errand_id', 'option_id'] } },
   { name: 'departure_time', description: 'Когда выезжать на событие с адресом (время в пути + запас на парковку).', input_schema: { type: 'object', properties: { event_id: str('id события') }, required: ['event_id'] } },
   { name: 'along_the_way', description: 'Какие задачи с адресом можно совместить с поездками дня.', input_schema: { type: 'object', properties: { date }, required: ['date'] } },
 ];
@@ -194,7 +194,7 @@ export async function runTool(s: UserStore, name: string, input: any): Promise<T
       case 'errand_reply': {
         const e = await s.get<Errand>('errands', input.errand_id);
         if (!e) throw new Error('Поручение не найдено');
-        const r = await errandAction(s, e, input.option_id);
+        const r = await errandAction(s, e, input.option_id, { time: input.time ?? null });
         actions.push({ type: 'errand_updated', id: r.errand.id, label: r.errand.title });
         return ok({ message: r.message, errand: errandBrief(r.errand) });
       }
@@ -216,8 +216,8 @@ export async function runTool(s: UserStore, name: string, input: any): Promise<T
   }
 }
 
-export async function errandAction(s: UserStore, e: Errand, optionId: string): Promise<{ errand: Errand; message: string }> {
-  if (e.type === 'calmark_booking') return barberAction(s, e, optionId);
+export async function errandAction(s: UserStore, e: Errand, optionId: string, extra: { time?: string | null } = {}): Promise<{ errand: Errand; message: string }> {
+  if (e.type === 'calmark_booking') return barberAction(s, e, optionId, extra);
   if (e.type === 'calmark_watch') return watchAction(s, e, optionId);
   if (e.type === 'call') {
     const r = await callAction(s, e, optionId);

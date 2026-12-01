@@ -265,10 +265,10 @@ app.get('/errands/:id', async (c) => {
 });
 app.post('/errands/:id/reply', async (c) => {
   const s = c.get('store');
-  const { option_id } = z.object({ option_id: z.string().max(100) }).parse(await c.req.json());
+  const { option_id, time } = z.object({ option_id: z.string().max(100), time: z.string().regex(/^\d{2}:\d{2}$/).nullish() }).parse(await c.req.json());
   const e = await s.get<Errand>('errands', c.req.param('id'));
   if (!e) return c.json({ error: 'Не найдено' }, 404);
-  const r = await errandAction(s, e, option_id);
+  const r = await errandAction(s, e, option_id, { time: time ?? null });
   await s.insert('messages', { role: 'assistant', content: r.message, meta: { engine: 'local', errand_id: e.id } });
   return c.json(r);
 });

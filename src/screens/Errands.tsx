@@ -38,8 +38,17 @@ function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
   useEffect(() => { if (e.event_id) api(`/errands/${e.id}`).then((r) => setEvent(r.event)).catch(() => {}); }, [e.event_id, e.id]);
 
   async function reply(optionId: string) {
+    let time: string | null = null;
+    const opt = e.options.find((o) => o.id === optionId);
+    if (optionId.startsWith('booked_') && !opt?.payload?.time && !e.result?.slot?.time) {
+      const t = prompt('На какое время вы записались? Например, 14:30');
+      if (!t) return;
+      const m = t.trim().match(/^(\d{1,2})[:.]?(\d{2})?$/);
+      if (!m) return toast('Не понял время. Пример: 14:30');
+      time = `${m[1].padStart(2, '0')}:${m[2] ?? '00'}`;
+    }
     setBusy(true);
-    try { const r = await post<{ message: string }>(`/errands/${e.id}/reply`, { option_id: optionId }); toast(r.message); refresh(); }
+    try { const r = await post<{ message: string }>(`/errands/${e.id}/reply`, { option_id: optionId, time }); toast(r.message); refresh(); }
     catch (x: any) { toast(x.message); } finally { setBusy(false); }
   }
   const transcript: { who: string; text: string }[] = e.result?.transcript ?? [];
