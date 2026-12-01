@@ -95,7 +95,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  assistant_name: 'Кэл',
+  assistant_name: 'Кел',
   owner_name: 'Денис',
   speak_replies: true,
   home_address: '',
