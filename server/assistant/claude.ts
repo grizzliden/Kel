@@ -62,7 +62,7 @@ export async function runClaude(s: UserStore, text: string, history: ChatMessage
     try {
       res = await ask({
       max_tokens: 16000,
-      system: SYSTEM,
+      system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
       tools: tools as any,
       messages,
       output_config: { effort: config.assistantEffort },

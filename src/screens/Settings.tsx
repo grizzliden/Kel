@@ -72,6 +72,7 @@ export function SettingsScreen() {
         ))}
       </div>
       <button className="btn block" onClick={() => signOut()}>Выйти</button>
+      <p className="sub" style={{ textAlign: 'center', fontSize: 13, marginTop: 16 }}>Версия {__BUILD__} UTC</p>
     </>
   );
 }

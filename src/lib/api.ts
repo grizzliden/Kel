@@ -65,10 +65,15 @@ export async function signOut() {
 export async function api<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const t = await token();
   const isForm = init.body instanceof FormData;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90_000);
   const r = await fetch(`/api${path}`, {
+    signal: ctrl.signal,
     ...init,
     headers: { ...(isForm ? {} : { 'Content-Type': 'application/json' }), ...(t ? { Authorization: `Bearer ${t}` } : {}), ...(init.headers ?? {}) },
-  });
+  }).catch((e) => {
+    throw new Error(e.name === 'AbortError' ? 'Сервер не ответил за 90 секунд' : 'Нет связи с сервером');
+  }).finally(() => clearTimeout(timer));
   if (r.status === 401) { onUnauthorized(); throw new Error('Нужен вход'); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error ?? `Ошибка ${r.status}`), { status: r.status, body: j });
