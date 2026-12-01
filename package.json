@@ -3,12 +3,13 @@
   "version": "1.0.0",
   "description": "Личный голосовой помощник (PWA)",
   "scripts": {
-    "dev": "concurrently -k -n api,web \"tsx watch server/index.ts\" \"vite\"",
+    "dev": "concurrently -k -n api,web \"tsx watch --env-file-if-exists=.env server/index.ts\" \"vite\"",
     "build": "vite build",
-    "start": "NODE_ENV=production tsx server/index.ts",
+    "start": "NODE_ENV=production tsx --env-file-if-exists=.env server/index.ts",
     "test": "vitest run",
     "typecheck": "tsc -p .",
-    "icons": "node scripts/make-icons.mjs"
+    "icons": "node scripts/make-icons.mjs",
+    "test:e2e": "node tests/e2e.mjs"
   },
   "repository": {
     "type": "git",

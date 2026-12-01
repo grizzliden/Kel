@@ -1,6 +1,6 @@
 // Доменные операции: используются и REST-маршрутами, и инструментами помощника.
 import type { CalendarEvent, Errand, ErrandStatus, Task } from '../shared/types.js';
-import { dayBounds, freeWindows, localToISO, toLocalDate, toLocalTime, fmtRange, relativeDay, type Interval } from '../shared/time.js';
+import { dayBounds, freeWindows, localToISO, toLocalDate, toLocalTime, fmtRange, inDay, type Interval } from '../shared/time.js';
 import type { UserStore } from './store/types.js';
 
 export async function listEvents(s: UserStore, from: string, to: string): Promise<CalendarEvent[]> {
@@ -134,7 +134,7 @@ export async function isFree(s: UserStore, startISO: string, endISO: string) {
 }
 
 export function describeEvent(e: CalendarEvent): string {
-  const when = e.all_day ? `${relativeDay(toLocalDate(e.start_at))}, весь день` : `${relativeDay(toLocalDate(e.start_at))} ${fmtRange(e.start_at, e.end_at)}`;
+  const when = e.all_day ? `${inDay(toLocalDate(e.start_at))}, весь день` : `${inDay(toLocalDate(e.start_at))}, ${fmtRange(e.start_at, e.end_at)}`;
   return `${e.title} — ${when}${e.location ? `, ${e.location}` : ''}${e.status === 'pending' ? ' (не подтверждено)' : ''}`;
 }
 

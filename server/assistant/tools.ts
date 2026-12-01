@@ -2,7 +2,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import type { AssistantAction, CalendarEvent, Errand, Task } from '../../shared/types.js';
 import { ERRAND_STATUS_LABEL } from '../../shared/types.js';
-import { dayBounds, relativeDay, toLocalDate, toLocalTime } from '../../shared/time.js';
+import { dayBounds, toLocalDate, toLocalTime, untilDay } from '../../shared/time.js';
 import { createEvent, createTask, describeEvent, findEvents, freeTime, listEvents, openTasks, shiftEnd, updateEvent } from '../domain.js';
 import { barberAction, requestBarber, startWatch, watchAction } from '../flows/calmark.js';
 import { callAction, requestCall } from '../flows/calls.js';
@@ -148,7 +148,7 @@ export async function runTool(s: UserStore, name: string, input: any): Promise<T
         return ok({ events: (await findEvents(s, input.query)).slice(0, 10).map(evBrief) });
       case 'create_task': {
         const t = await createTask(s, { ...input, source: 'assistant' });
-        actions.push({ type: 'task_created', id: t.id, label: t.title + (t.due_at ? ` — до ${relativeDay(toLocalDate(t.due_at))}` : '') });
+        actions.push({ type: 'task_created', id: t.id, label: t.title + (t.due_at ? ` — ${untilDay(toLocalDate(t.due_at))}` : '') });
         return ok({ created: taskBrief(t) });
       }
       case 'create_note': {

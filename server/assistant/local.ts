@@ -1,6 +1,6 @@
 // Локальный режим помощника (без ИИ): правила для основных команд. Явно помечается в интерфейсе.
 import type { AssistantAction, ChatMessage, Errand } from '../../shared/types.js';
-import { relativeDay, todayISODate, toLocalTime } from '../../shared/time.js';
+import { inDay, onDay, relativeDay, todayISODate, toLocalTime, untilDay } from '../../shared/time.js';
 import { describeEvent, eventsOnDay, findEvents, freeTime, shiftEnd } from '../domain.js';
 import type { UserStore } from '../store/types.js';
 import { cleanTitle, findDate, findTime, norm, splitItems } from './ruParse.js';
@@ -33,7 +33,7 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
       const done: string[] = [];
       for (const it of pending.items) {
         await tool('create_event', { title: it.title, date: it.date, start_time: tm });
-        done.push(`«${it.title}» ${relativeDay(it.date)} в ${tm}`);
+        done.push(`«${it.title}» ${inDay(it.date)} в ${tm}`);
       }
       return { reply: `Записал: ${listJoin(done)}.`, actions };
     }
@@ -68,7 +68,7 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
     if (!d) return { reply: 'На какой день ловить окошко?', actions };
     const tm = findTime(t);
     await tool('watch_barber', { date: d.date, after: tm.after ?? tm.time ?? null, before: tm.before ?? null });
-    return { reply: `Слежу за окошками ${relativeDay(d.date)}. Сообщу, когда освободится время — это ещё не будет записью.`, actions };
+    return { reply: `Слежу за окошками ${inDay(d.date)}. Сообщу, когда освободится время — это ещё не будет записью.`, actions };
   }
 
   // «Позвони в …»
@@ -98,7 +98,7 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
     if (!d && !tm.time) return { reply: 'На какой день или время перенести?', actions };
     const r = await tool('update_event', { event_id: ev.id, date: d?.date, start_time: tm.time });
     const c = r.conflicts?.length ? ` Пересекается с «${r.conflicts[0].title}».` : '';
-    return { reply: `Перенёс «${ev.title}» на ${relativeDay(r.updated.date)}${r.updated.start ? ` в ${r.updated.start}` : ''}.${c}`, actions };
+    return { reply: `Перенёс «${ev.title}» ${onDay(r.updated.date)}${r.updated.start ? ` в ${r.updated.start}` : ''}.${c}`, actions };
   }
 
   // «Удали/отмени …»
@@ -144,25 +144,25 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
     if (!title) continue;
     if (d && d.deadline) {
       await tool('create_task', { title, due_date: d.date });
-      done.push(`задача «${title}» до ${relativeDay(d.date)}`);
+      done.push(`задача «${title}» ${untilDay(d.date)}`);
     } else if (tm.afterWork) {
       const date = d?.date ?? today;
       const end = await shiftEnd(s, date);
       if (end) {
         await tool('create_event', { title, date, start_time: end });
-        done.push(`«${title}» ${relativeDay(date)} в ${end} (после смены)`);
+        done.push(`«${title}» ${inDay(date)} в ${end} (после смены)`);
       } else needTime.push({ title, date, kind: 'event' });
     } else if (tm.time || tm.after) {
       const date = d?.date ?? today;
       await tool('create_event', { title, date, start_time: tm.time ?? tm.after, end_time: tm.before ?? null });
-      done.push(`«${title}» ${relativeDay(date)} в ${tm.time ?? tm.after}`);
+      done.push(`«${title}» ${inDay(date)} в ${tm.time ?? tm.after}`);
     } else {
       await tool('create_task', { title, due_date: d?.date ?? null });
-      done.push(`задача «${title}»${d ? ` на ${relativeDay(d.date)}` : ''}`);
+      done.push(`задача «${title}»${d ? ` ${onDay(d.date)}` : ''}`);
     }
   }
   if (needTime.length) {
-    const reply = `${done.length ? `Записал: ${listJoin(done)}. ` : ''}Во сколько вы заканчиваете работу ${relativeDay(needTime[0].date)}? Смены в календаре нет.`;
+    const reply = `${done.length ? `Записал: ${listJoin(done)}. ` : ''}Во сколько вы заканчиваете работу ${inDay(needTime[0].date)}? Смены в календаре нет.`;
     return { reply, actions, pending: { type: 'need_time', items: needTime } };
   }
   if (!done.length) return { reply: 'Не понял. Скажите, например: «В четверг в 18:00 забрать машину».', actions };

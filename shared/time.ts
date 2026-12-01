@@ -122,3 +122,36 @@ export function freeWindows(busy: Interval[], from: string, to: string, minMinut
 export function overlaps(a: Interval, b: Interval): boolean {
   return Date.parse(a.start) < Date.parse(b.end) && Date.parse(b.start) < Date.parse(a.end);
 }
+
+const WEEKDAYS_ACC = ['воскресенье', 'понедельник', 'вторник', 'среду', 'четверг', 'пятницу', 'субботу'];
+
+function dayParts(date: string) {
+  const d = DateTime.fromISO(date, { zone: TZ });
+  return { acc: WEEKDAYS_ACC[d.weekday % 7], dm: `${d.day} ${MONTHS_GEN[d.month - 1]}`, dow: d.weekday % 7 };
+}
+
+/** «сегодня», «завтра», «в четверг, 3 декабря», «во вторник, 8 декабря». */
+export function inDay(date: string, ref: DateTime = now()): string {
+  const today = todayISODate(ref);
+  if (date === today) return 'сегодня';
+  if (date === addDays(today, 1)) return 'завтра';
+  const p = dayParts(date);
+  return `${p.dow === 2 ? 'во' : 'в'} ${p.acc}, ${p.dm}`;
+}
+
+/** «на сегодня», «на завтра», «на пятницу, 4 декабря». */
+export function onDay(date: string, ref: DateTime = now()): string {
+  const today = todayISODate(ref);
+  if (date === today) return 'на сегодня';
+  if (date === addDays(today, 1)) return 'на завтра';
+  const p = dayParts(date);
+  return `на ${p.acc}, ${p.dm}`;
+}
+
+/** Срок: «до конца дня», «до завтра», «до 4 декабря (пт)». */
+export function untilDay(date: string, ref: DateTime = now()): string {
+  const today = todayISODate(ref);
+  if (date === today) return 'до конца дня';
+  if (date === addDays(today, 1)) return 'до завтра';
+  return `до ${dayParts(date).dm} (${WEEKDAYS_SHORT[dowSun(date)].toLowerCase()})`;
+}

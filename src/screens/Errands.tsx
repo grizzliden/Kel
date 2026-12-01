@@ -1,0 +1,100 @@
+import { useEffect, useRef, useState } from 'react';
+import type { CalendarEvent, Errand } from '../../shared/types';
+import { ACTIVE_STATUSES, ATTENTION_STATUSES } from '../../shared/types';
+import { fmtRange, relativeDay, toLocalDate, toLocalTime } from '../../shared/time';
+import { useApp } from '../App';
+import { ModeChip, StatusChip } from '../components/Bits';
+import { api, post } from '../lib/api';
+
+export function ErrandsScreen({ focusId }: { focusId?: string }) {
+  const { version } = useApp();
+  const [items, setItems] = useState<Errand[]>([]);
+  useEffect(() => { api<{ errands: Errand[] }>('/errands').then((r) => setItems(r.errands)).catch(() => {}); }, [version]);
+  const attention = items.filter((e) => ATTENTION_STATUSES.includes(e.status));
+  const active = items.filter((e) => ACTIVE_STATUSES.includes(e.status) && !ATTENTION_STATUSES.includes(e.status));
+  const done = items.filter((e) => !ACTIVE_STATUSES.includes(e.status));
+  return (
+    <>
+      <div className="topbar"><h1>Поручения</h1></div>
+      {!items.length && <p className="empty">Пока поручений нет. Скажите, например: «Запиши меня к Гасану на пятницу после 14:00».</p>}
+      {!!attention.length && <div className="section-title">Нужен ваш ответ</div>}
+      {attention.map((e) => <ErrandCard key={e.id} e={e} focus={e.id === focusId} />)}
+      {!!active.length && <div className="section-title">В работе</div>}
+      {active.map((e) => <ErrandCard key={e.id} e={e} focus={e.id === focusId} />)}
+      {!!done.length && <div className="section-title">Завершено</div>}
+      {done.map((e) => <ErrandCard key={e.id} e={e} focus={e.id === focusId} />)}
+    </>
+  );
+}
+
+const TYPE_LABEL: Record<Errand['type'], string> = { calmark_booking: 'Calmark', calmark_watch: 'Поймай окошко', call: 'Звонок', research: 'Проверка', generic: 'Поручение' };
+
+function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
+  const { refresh, toast, goto } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [event, setEvent] = useState<CalendarEvent | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (focus) void ref.current?.scrollIntoView({ block: 'center' }); }, [focus]);
+  useEffect(() => { if (e.event_id) api(`/errands/${e.id}`).then((r) => setEvent(r.event)).catch(() => {}); }, [e.event_id, e.id]);
+
+  async function reply(optionId: string) {
+    setBusy(true);
+    try { const r = await post<{ message: string }>(`/errands/${e.id}/reply`, { option_id: optionId }); toast(r.message); refresh(); }
+    catch (x: any) { toast(x.message); } finally { setBusy(false); }
+  }
+  const transcript: { who: string; text: string }[] = e.result?.transcript ?? [];
+  const canCancel = ACTIVE_STATUSES.includes(e.status);
+
+  return (
+    <div ref={ref} className="card errand" style={focus ? { outline: '2px solid var(--accent)' } : undefined}>
+      <div className="head">
+        <div>
+          <div className="sub" style={{ fontSize: 13 }}>{TYPE_LABEL[e.type]} · {relativeDay(toLocalDate(e.updated_at))} {toLocalTime(e.updated_at)}</div>
+          <b>{e.title}</b>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end' }}>
+          <StatusChip status={e.status} />
+          {e.mode === 'test' && <ModeChip mode="test" />}
+        </div>
+      </div>
+      {e.question && <p className={`q ${e.status === 'slot_found' ? 'found' : ''}`}>{e.question}</p>}
+      {e.summary && <p className="sum">{e.summary}</p>}
+      {(!!e.options.length || e.handoff_url) && (
+        <div className="btns">
+          {e.handoff_url && <a className={`btn ${e.status === 'needs_user_action' ? 'primary' : ''}`} href={e.handoff_url} target="_blank" rel="noopener noreferrer">Открыть Calmark</a>}
+          {e.options.map((o, i) => <button key={o.id} className={`btn ${e.status !== 'needs_user_action' && i === 0 ? 'primary' : ''}`} disabled={busy} onClick={() => reply(o.id)}>{o.label}</button>)}
+          {canCancel && <button className="btn danger" disabled={busy} onClick={() => reply('cancel')}>Отменить</button>}
+        </div>
+      )}
+      {event && (
+        <div className="row tap" onClick={() => goto('calendar', toLocalDate(event.start_at))} style={{ marginTop: 8 }}>
+          <div className="main"><div className="title">📅 {event.title}</div><div className="meta">{relativeDay(toLocalDate(event.start_at))} {fmtRange(event.start_at, event.end_at)}{event.status === 'pending' ? ' · не подтверждено' : ''}</div></div>
+        </div>
+      )}
+      {!!e.sources.length && (
+        <ul className="sources">
+          {e.sources.map((s, i) => (
+            <li key={i}>
+              {s.kind === 'phone' ? '📞 ' : s.kind === 'web' ? '🔗 ' : s.kind === 'calmark' ? '✂️ ' : '🖼 '}
+              {s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a> : <b>{s.title}</b>}
+              {s.note && <div className="sub" style={{ fontSize: 13 }}>{s.kind === 'phone' ? 'Подтверждено по телефону: ' : ''}{s.note}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {e.follow_up_at && <p className="sub" style={{ fontSize: 14 }}>Связаться снова: {relativeDay(toLocalDate(e.follow_up_at))} {toLocalTime(e.follow_up_at)}</p>}
+      {!!transcript.length && (
+        <details>
+          <summary>Разговор ({transcript.length})</summary>
+          <div className="transcript">
+            {transcript.map((t, i) => <p key={i} className="he"><b>{t.who === 'agent' ? 'Помощник' : 'Собеседник'}:</b> {t.text}</p>)}
+          </div>
+        </details>
+      )}
+      <details>
+        <summary>Журнал</summary>
+        <ul className="log">{e.log.map((l, i) => <li key={i}>{toLocalTime(l.at)} — {l.text}</li>)}</ul>
+      </details>
+    </div>
+  );
+}

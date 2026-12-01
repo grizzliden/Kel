@@ -1,0 +1,77 @@
+import { useState } from 'react';
+import type { Settings } from '../../shared/types';
+import { useApp } from '../App';
+import { ModeChip } from '../components/Bits';
+import { IconLeft } from '../components/Icons';
+import { api, signOut } from '../lib/api';
+
+export function SettingsScreen() {
+  const { settings, setSettings, cfg, toast, goto } = useApp();
+  const [s, set] = useState<Settings>(settings);
+  const [busy, setBusy] = useState(false);
+  const upd = <K extends keyof Settings>(k: K, v: Settings[K]) => set((x) => ({ ...x, [k]: v }));
+
+  async function save() {
+    setBusy(true);
+    try {
+      const r = await api<{ settings: Settings }>('/settings', { method: 'PUT', body: JSON.stringify(s) });
+      setSettings(r.settings); toast('Сохранено');
+    } catch (e: any) { toast(e.message); } finally { setBusy(false); }
+  }
+
+  return (
+    <>
+      <div className="topbar">
+        <button className="icon-btn" aria-label="Назад" onClick={() => goto('today')}><IconLeft /></button>
+        <h1 style={{ flex: 1 }}>Настройки</h1>
+      </div>
+      <div className="card">
+        <h2>Помощник</h2>
+        <label className="field"><span>Имя помощника</span><input value={s.assistant_name} onChange={(e) => upd('assistant_name', e.target.value)} maxLength={40} /></label>
+        <label className="field"><span>Как обращаться ко мне</span><input value={s.owner_name} onChange={(e) => upd('owner_name', e.target.value)} /></label>
+        <label className="row"><span className="main">Озвучивать ответы</span><input type="checkbox" checked={s.speak_replies} onChange={(e) => upd('speak_replies', e.target.checked)} style={{ width: 24, height: 24 }} /></label>
+      </div>
+      <div className="card">
+        <h2>Дорога</h2>
+        <label className="field"><span>Домашний адрес</span><input value={s.home_address} onChange={(e) => upd('home_address', e.target.value)} placeholder="Для расчёта времени выезда" /></label>
+        <label className="field"><span>Адрес работы</span><input value={s.work_address} onChange={(e) => upd('work_address', e.target.value)} /></label>
+        <div className="grid2">
+          <label className="field"><span>Запас на парковку, мин</span><input type="number" inputMode="numeric" min={0} max={120} value={s.parking_buffer_min} onChange={(e) => upd('parking_buffer_min', Number(e.target.value))} /></label>
+          <label className="field"><span>Событие по умолчанию, мин</span><input type="number" inputMode="numeric" min={5} max={600} value={s.default_event_min} onChange={(e) => upd('default_event_min', Number(e.target.value))} /></label>
+        </div>
+      </div>
+      <div className="card">
+        <h2>Барбер (Calmark)</h2>
+        <label className="field"><span>Страница</span><input value={s.calmark.url} onChange={(e) => upd('calmark', { ...s.calmark, url: e.target.value })} /></label>
+        <div className="grid2">
+          <label className="field"><span>Мастер</span>
+            <select value={s.calmark.master} onChange={(e) => upd('calmark', { ...s.calmark, master: e.target.value })}><option>Gasan</option><option>Misha</option></select>
+          </label>
+          <label className="field"><span>Услуга</span>
+            <select value={s.calmark.service} onChange={(e) => upd('calmark', { ...s.calmark, service: e.target.value })}>
+              <option value="תספורת גבר">Мужская стрижка</option><option value="תספורת + זקן">Стрижка + борода</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div className="card">
+        <h2>Звонки</h2>
+        <label className="field"><span>Лимит цены без моего согласия, ₪</span>
+          <input type="number" inputMode="numeric" value={s.call_price_limit ?? ''} onChange={(e) => upd('call_price_limit', e.target.value === '' ? null : Number(e.target.value))} placeholder="Не задан" />
+        </label>
+      </div>
+      <button className="btn primary block" onClick={save} disabled={busy}>Сохранить</button>
+
+      <div className="card" style={{ marginTop: 20 }}>
+        <h2>Интеграции</h2>
+        {cfg.integrations.map((i) => (
+          <div key={i.key} className="row">
+            <div className="main"><div className="title">{i.label}</div><div className="meta">{i.note}</div></div>
+            <ModeChip mode={i.mode} />
+          </div>
+        ))}
+      </div>
+      <button className="btn block" onClick={() => signOut()}>Выйти</button>
+    </>
+  );
+}

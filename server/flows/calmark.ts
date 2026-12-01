@@ -1,6 +1,6 @@
 // Сценарий записи к барберу: поиск слота → сверка с ежедневником → запись/передача шага → календарь.
 import type { CalendarEvent, Errand, ErrandOption } from '../../shared/types.js';
-import { addDays, dowSun, humanDate, localToISO, minutesOfDay, relativeDay } from '../../shared/time.js';
+import { addDays, dowSun, humanDate, inDay, localToISO, minutesOfDay, onDay, relativeDay } from '../../shared/time.js';
 import { createErrand, createEvent, eventsOnDay, isFree, updateErrand } from '../domain.js';
 import { book, catalog, findSlots, resolveMaster, resolveService, type CalmarkMaster, type CalmarkService } from '../integrations/calmark.js';
 import type { UserStore } from '../store/types.js';
@@ -25,6 +25,7 @@ async function ctx(s: UserStore, req: Pick<BarberRequest, 'master' | 'service'>)
   return { s, url: settings.calmark.url, master, service, price: master.prices[service.id] };
 }
 
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 const mode = () => (config.calmarkMode === 'test' ? 'test' : 'live') as 'test' | 'live';
 
 /** Уже есть запись к барберу в этот день? (повтор команды не должен создавать вторую запись) */
@@ -60,7 +61,7 @@ export async function requestBarber(s: UserStore, req: BarberRequest) {
     return {
       status: 'duplicate' as const,
       message: dup.event
-        ? `Вы уже записаны: ${dup.event.title}, ${relativeDay(req.date)} ${new Date(dup.event.start_at).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' })}. Новую запись не создаю.`
+        ? `Вы уже записаны: ${dup.event.title}, ${inDay(req.date)} ${new Date(dup.event.start_at).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' })}. Новую запись не создаю.`
         : `По этому дню уже есть поручение «${dup.errand!.title}» (${dup.errand!.status}). Новую запись не создаю.`,
       errand: dup.errand, event: dup.event,
     };
@@ -101,7 +102,7 @@ export async function requestBarber(s: UserStore, req: BarberRequest) {
   }
   options.push({ id: 'watch', label: `Поймать окошко ${relativeDay(req.date)}${windowTxt ? ' ' + windowTxt : ''}`, payload: { date: req.date, after: req.after, before: req.before } });
   const busyReason = r.all.length ? 'все подходящие часы заняты или пересекаются с вашим календарём' : 'свободных часов нет';
-  const q = `${humanDate(req.date)}${windowTxt ? ' ' + windowTxt : ''} у ${c.master.name} ${busyReason}. Выберите вариант${req.alt_date ? ` на ${humanDate(req.alt_date)}` : ''} или включите «Поймай окошко». Также можно встать в лист ожидания на странице Calmark.`;
+  const q = `${cap(inDay(req.date))}${windowTxt ? ' ' + windowTxt : ''} у ${c.master.name} ${busyReason}. Выберите вариант${req.alt_date ? ` ${onDay(req.alt_date)}` : ''} или включите «Поймай окошко». Также можно встать в лист ожидания на странице Calmark.`;
   const e = await updateErrand(s, errand.id, { status: 'needs_confirmation', question: q, options, handoff_url: c.url }, 'В заданное время свободных слотов нет');
   return { status: 'no_slots' as const, errand: e, message: q, options };
 }
@@ -131,7 +132,7 @@ export async function bookSlot(s: UserStore, errandId: string, date: string, tim
         { id: 'booked_pending', label: 'Отправил, ждёт подтверждения', payload: { date, time } },
       ],
     }, `Подходящее время: ${relativeDay(date)} ${time}. Нужен ваш шаг на Calmark`);
-    return { status: 'handoff' as const, errand: e, message: `Нашёл ${relativeDay(date)} в ${time} у ${c.master.name}. Финальный шаг — на Calmark: открыл ссылку в поручении.` };
+    return { status: 'handoff' as const, errand: e, message: `Нашёл ${inDay(date)} в ${time} у ${c.master.name}. Финальный шаг — на Calmark: открыл ссылку в поручении.` };
   }
   const { event } = await createEvent(s, {
     title: `Стрижка — ${c.master.name}`, date, start_time: time, duration_min: c.service.duration_min,
@@ -144,7 +145,7 @@ export async function bookSlot(s: UserStore, errandId: string, date: string, tim
     result: { ...errand.result, slot, booking_ref: res.booking_ref },
     summary: `Записан к ${c.master.name}: ${humanDate(date)}, ${time}${c.price ? `, ${c.price} ₪` : ''}${res.mode === 'test' ? ' — тестовый режим' : ''}`,
   }, `Запись подтверждена (${res.booking_ref})`);
-  return { status: 'booked' as const, errand: e, event, message: `${res.mode === 'test' ? '[Тест] ' : ''}Записал к ${c.master.name} на ${relativeDay(date)} в ${time}${c.price ? `, ${c.price} ₪` : ''}. Добавил в календарь.` };
+  return { status: 'booked' as const, errand: e, event, message: `${res.mode === 'test' ? '[Тест] ' : ''}Записал к ${c.master.name} ${onDay(date)}, ${time}${c.price ? `, ${c.price} ₪` : ''}. Добавил в календарь.` };
 }
 
 /** Ответ пользователя по поручению (выбор варианта, «я записался», отмена). */

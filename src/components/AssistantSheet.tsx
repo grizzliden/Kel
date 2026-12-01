@@ -1,0 +1,160 @@
+import { useEffect, useRef, useState } from 'react';
+import type { AssistantReply, ChatMessage } from '../../shared/types';
+import { useApp } from '../App';
+import { api, post } from '../lib/api';
+import { imageToBase64, speak, startBrowserRecognition, startServerRecording, voiceMode, type Recorder } from '../lib/voice';
+import { IconImage, IconMic, IconSend, IconStop } from './Icons';
+import { Sheet } from './Sheet';
+
+interface Msg { role: 'user' | 'assistant'; content: string; actions?: AssistantReply['actions']; engine?: string }
+
+export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; startVoice: boolean }) {
+  const { cfg, settings, refresh, toast, goto } = useApp();
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [partial, setPartial] = useState('');
+  const [shot, setShot] = useState<null | { id: string; extracted: any; error: string | null }>(null);
+  const rec = useRef<Recorder | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const mode = voiceMode(cfg.serverStt);
+  const engine = cfg.integrations.find((i) => i.key === 'assistant');
+
+  useEffect(() => {
+    api<{ messages: ChatMessage[] }>('/assistant/history')
+      .then((r) => setMsgs(r.messages.map((m) => ({ role: m.role, content: m.content, actions: m.meta?.actions, engine: m.meta?.engine }))))
+      .catch(() => {});
+    if (startVoice && mode !== 'none') startRec();
+    return () => rec.current?.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [msgs, busy, shot]);
+
+  async function send(t: string) {
+    const clean = t.trim();
+    if (!clean || busy) return;
+    setMsgs((m) => [...m, { role: 'user', content: clean }]);
+    setText(''); setPartial(''); setBusy(true);
+    try {
+      const r = await post<AssistantReply>('/assistant', { text: clean });
+      setMsgs((m) => [...m, { role: 'assistant', content: r.reply, actions: r.actions, engine: r.engine }]);
+      if (settings.speak_replies) speak(r.reply);
+      if (r.actions.length) refresh();
+    } catch (e: any) {
+      setMsgs((m) => [...m, { role: 'assistant', content: `Ошибка: ${e.message}` }]);
+    } finally { setBusy(false); }
+  }
+
+  async function startRec() {
+    try {
+      window.speechSynthesis?.cancel();
+      rec.current = mode === 'server' ? await startServerRecording() : startBrowserRecognition(setPartial);
+      setRecording(true);
+    } catch (e: any) {
+      toast(e.name === 'NotAllowedError' ? 'Разрешите доступ к микрофону в настройках Safari' : `Микрофон: ${e.message}`);
+    }
+  }
+  async function stopRec() {
+    const r = rec.current;
+    rec.current = null;
+    setRecording(false);
+    if (!r) return;
+    setBusy(true);
+    try {
+      const t = await r.stop();
+      setBusy(false);
+      if (t) await send(t);
+      else toast('Не расслышал — попробуйте ещё раз');
+    } catch (e: any) { setBusy(false); toast(`Распознавание: ${e.message}`); }
+  }
+
+  async function onImage(f: File | undefined) {
+    if (!f) return;
+    setBusy(true);
+    try {
+      const img = await imageToBase64(f);
+      const r = await post<{ attachment_id: string; extracted: any; error: string | null }>('/screenshots', { image_base64: img.data, mime: img.mime });
+      setShot({ id: r.attachment_id, extracted: r.extracted, error: r.error });
+    } catch (e: any) { toast(e.message); } finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
+  }
+  async function applyShot(as: 'event' | 'task') {
+    if (!shot) return;
+    try {
+      const r = await post<{ message: string }>(`/screenshots/${shot.id}/apply`, { as });
+      setMsgs((m) => [...m, { role: 'assistant', content: r.message }]);
+      setShot(null); refresh();
+    } catch (e: any) { toast(e.message); }
+  }
+
+  return (
+    <Sheet
+      title={settings.assistant_name}
+      onClose={onClose}
+      footer={
+        <>
+          <div className="voice-zone">
+            {mode !== 'none' ? (
+              <button className={`mic-big ${recording ? 'rec' : ''}`} onClick={recording ? stopRec : startRec} disabled={busy && !recording} aria-label={recording ? 'Остановить запись' : 'Начать запись'}>
+                {recording ? <IconStop /> : <IconMic />}
+              </button>
+            ) : (
+              <p className="sub" style={{ textAlign: 'center', margin: '0 16px' }}>Голосовой ввод недоступен в этом браузере — используйте диктовку на клавиатуре iPhone.</p>
+            )}
+            <div className="live-text">{recording ? partial || 'Говорите… нажмите ещё раз, чтобы закончить' : busy ? 'Думаю…' : ''}</div>
+          </div>
+          <form className="composer" onSubmit={(e) => { e.preventDefault(); send(text); }}>
+            <button type="button" className="icon-btn" aria-label="Скриншот" onClick={() => fileRef.current?.click()}><IconImage /></button>
+            <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => onImage(e.target.files?.[0])} />
+            <textarea rows={1} placeholder="Написать помощнику…" value={text} onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(text); } }} aria-label="Текст команды"
+              onFocus={() => { if (rec.current) { rec.current.cancel(); rec.current = null; setRecording(false); setPartial(''); } }} />
+            <button className="icon-btn" style={{ background: 'var(--accent)', color: 'var(--accent-ink)' }} disabled={!text.trim() || busy} aria-label="Отправить"><IconSend /></button>
+          </form>
+        </>
+      }
+    >
+      {engine?.mode !== 'live' && <p className="sub" style={{ margin: '4px 0' }}><span className="chip test">тест</span> {engine?.note}</p>}
+      <div className="chat">
+        {!msgs.length && <p className="empty">Например: «В четверг вечером забрать машину, до пятницы оплатить счёт»</p>}
+        {msgs.map((m, i) => (
+          <div key={i} className={`msg ${m.role}`}>
+            {m.content}
+            {!!m.actions?.length && (
+              <div className="acts">
+                {m.actions.map((a, j) => (
+                  <span key={j} className="act" role={a.type.startsWith('errand') ? 'button' : undefined}
+                    onClick={() => { if (a.type.startsWith('errand')) { onClose(); goto('errands', a.id); } }}>
+                    ✓ {a.label}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+        {shot && (
+          <div className="card">
+            <h2>Скриншот</h2>
+            {shot.error && <p className="err">{shot.error}</p>}
+            {shot.extracted && (
+              <>
+                <b>{shot.extracted.title_ru}</b>
+                <p style={{ margin: '6px 0' }}>{shot.extracted.summary_ru}</p>
+                <p className="sub">
+                  {[shot.extracted.date, shot.extracted.time, shot.extracted.address, shot.extracted.amount != null ? `${shot.extracted.amount} ${shot.extracted.currency ?? '₪'}` : null, shot.extracted.deadline ? `срок ${shot.extracted.deadline}` : null].filter(Boolean).join(' · ')}
+                </p>
+                <div className="btns">
+                  {shot.extracted.date && <button className="btn primary" onClick={() => applyShot('event')}>В календарь</button>}
+                  <button className="btn" onClick={() => applyShot('task')}>Как задачу</button>
+                </div>
+              </>
+            )}
+            {!shot.extracted && <p className="sub">Скрин сохранён. Его можно прикрепить к событию в редакторе.</p>}
+          </div>
+        )}
+        <div ref={endRef} />
+      </div>
+    </Sheet>
+  );
+}
