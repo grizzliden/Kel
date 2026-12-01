@@ -40,7 +40,7 @@ export function App() {
     loadConfig().then(async (c) => { setCfg(c); setAuthed(await isSignedIn()); }).catch((e) => setCfgError(e.message));
   }, []);
 
-  if (cfgError) return <div className="login"><h1>Помощник</h1><p className="err">{cfgError}</p><button className="btn" onClick={() => location.reload()}>Повторить</button></div>;
+  if (cfgError) return <div className="login"><h1>Кэл</h1><p className="err">{cfgError}</p><button className="btn" onClick={() => location.reload()}>Повторить</button></div>;
   if (!cfg || authed === null) return <div className="login"><p className="sub">Загрузка…</p></div>;
   if (!authed) return <Login cfg={cfg} onDone={() => setAuthed(true)} />;
   return <Shell cfg={cfg} />;
@@ -58,7 +58,7 @@ function Login({ cfg, onDone }: { cfg: AppConfig; onDone: () => void }) {
   };
   return (
     <form className="login" onSubmit={submit}>
-      <h1>Помощник</h1>
+      <h1>Кэл</h1>
       <p className="sub">Личный вход</p>
       {cfg.authMode === 'supabase' && (
         <label className="field"><span>Email</span><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>

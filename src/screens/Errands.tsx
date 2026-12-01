@@ -30,7 +30,7 @@ export function ErrandsScreen({ focusId }: { focusId?: string }) {
 const TYPE_LABEL: Record<Errand['type'], string> = { calmark_booking: 'Calmark', calmark_watch: 'Поймай окошко', call: 'Звонок', research: 'Проверка', generic: 'Поручение' };
 
 function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
-  const { refresh, toast, goto } = useApp();
+  const { refresh, toast, goto, settings } = useApp();
   const [busy, setBusy] = useState(false);
   const [event, setEvent] = useState<CalendarEvent | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -87,7 +87,7 @@ function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
         <details>
           <summary>Разговор ({transcript.length})</summary>
           <div className="transcript">
-            {transcript.map((t, i) => <p key={i} className="he"><b>{t.who === 'agent' ? 'Помощник' : 'Собеседник'}:</b> {t.text}</p>)}
+            {transcript.map((t, i) => <p key={i} className="he"><b>{t.who === 'agent' ? settings.assistant_name : 'Собеседник'}:</b> {t.text}</p>)}
           </div>
         </details>
       )}

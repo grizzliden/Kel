@@ -9,9 +9,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Помощник',
-        short_name: 'Помощник',
-        description: 'Личный голосовой помощник и ежедневник',
+        name: 'Кэл',
+        short_name: 'Кэл',
+        description: 'Кэл — личный голосовой помощник и ежедневник',
         lang: 'ru',
         dir: 'ltr',
         display: 'standalone',
