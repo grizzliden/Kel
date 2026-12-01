@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AssistantReply, ChatMessage } from '../../shared/types';
 import { useApp } from '../App';
 import { api, post } from '../lib/api';
-import { imageToBase64, speak, startBrowserRecognition, startServerRecording, takePreStarted, voiceMode, type Recorder } from '../lib/voice';
+import { imageToBase64, speak, unlockSpeech, startBrowserRecognition, startServerRecording, takePreStarted, voiceMode, type Recorder } from '../lib/voice';
 import { IconImage, IconMic, IconSend, IconStop } from './Icons';
 import { Sheet } from './Sheet';
 
@@ -67,7 +67,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
 
   async function startRec() {
     try {
-      window.speechSynthesis?.cancel();
+      unlockSpeech();
       rec.current = mode === 'server' ? await startServerRecording() : startBrowserRecognition(setPartial, () => stopRef.current());
       setRecording(true);
     } catch (e: any) {
@@ -75,6 +75,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
     }
   }
   async function stopRec() {
+    unlockSpeech();
     const r = rec.current;
     rec.current = null;
     setRecording(false);

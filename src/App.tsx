@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS } from '../shared/types';
 import { AssistantSheet } from './components/AssistantSheet';
 import { EventEditor } from './components/EventEditor';
 import { IconCal, IconErrands, IconMic, IconTasks, IconToday } from './components/Icons';
-import { preStartVoice, voiceMode } from './lib/voice';
+import { preStartVoice, unlockSpeech, voiceMode } from './lib/voice';
 import { api, isSignedIn, loadConfig, setUnauthorizedHandler, signIn, type AppConfig } from './lib/api';
 import { CalendarScreen } from './screens/Calendar';
 import { ErrandsScreen } from './screens/Errands';
@@ -85,6 +85,20 @@ function Shell({ cfg }: { cfg: AppConfig }) {
   useEffect(() => {
     api<{ errands: any[] }>('/errands').then((r) => setAttention(r.errands.filter((e) => ['needs_confirmation', 'needs_user_action', 'slot_found'].includes(e.status)).length)).catch(() => {});
   }, [version]);
+  // Ссылки из уведомлений: /?tab=errands&id=… или /?tab=calendar&date=…
+  useEffect(() => {
+    const open = (url: string) => {
+      const q = new URL(url, location.origin).searchParams;
+      const t = q.get('tab') as Tab | null;
+      if (t && ['today', 'calendar', 'tasks', 'errands', 'settings'].includes(t)) {
+        setTab(t); setTabArg(q.get('id') ?? q.get('date') ?? undefined); setVersion((v) => v + 1);
+      }
+    };
+    if (location.search.includes('tab=')) { open(location.href); history.replaceState(null, '', '/'); }
+    const onMsg = (e: MessageEvent) => e.data?.type === 'open' && open(e.data.url);
+    navigator.serviceWorker?.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMsg);
+  }, []);
   // обновлять данные при возвращении в приложение и раз в минуту
   useEffect(() => {
     const bump = () => document.visibilityState === 'visible' && setVersion((v) => v + 1);
@@ -109,7 +123,7 @@ function Shell({ cfg }: { cfg: AppConfig }) {
         {tab === 'errands' && <ErrandsScreen focusId={tabArg} />}
         {tab === 'settings' && <SettingsScreen />}
       </main>
-      <button className="mic-fab" aria-label="Сказать помощнику" onClick={() => { preStartVoice(voiceMode(cfg.serverStt)); setAssistant({ voice: true }); }}><IconMic /></button>
+      <button className="mic-fab" aria-label="Сказать помощнику" onClick={() => { unlockSpeech(); preStartVoice(voiceMode(cfg.serverStt)); setAssistant({ voice: true }); }}><IconMic /></button>
       <div className="tabbar">
         <nav>
           {([['today', 'Сегодня', IconToday], ['calendar', 'Календарь', IconCal], ['tasks', 'Задачи', IconTasks], ['errands', 'Поручения', IconErrands]] as const).map(([k, label, Icon]) => (

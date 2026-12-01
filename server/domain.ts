@@ -86,11 +86,13 @@ export async function updateEvent(s: UserStore, id: string, p: EventPatch) {
   if (!ev) throw new Error('Событие не найдено');
   const patch: Record<string, any> = {};
   for (const k of ['title', 'location', 'status', 'reminder_min', 'notes'] as const) if (p[k] !== undefined) patch[k] = p[k];
+  if (p.reminder_min !== undefined && (ev as any).reminded_at) patch.reminded_at = null;
   if (p.date || p.start_time !== undefined || p.end_time !== undefined || p.duration_min) {
     const date = p.date ?? toLocalDate(ev.start_at);
     const durationMin = p.duration_min ?? Math.round((Date.parse(ev.end_at) - Date.parse(ev.start_at)) / 60000);
     const startTime = p.start_time === undefined ? (ev.all_day ? null : toLocalTime(ev.start_at)) : p.start_time;
     Object.assign(patch, eventTimes({ date, start_time: startTime, end_time: p.end_time ?? null, duration_min: durationMin }));
+    if ((ev as any).reminded_at) patch.reminded_at = null; // перенесли — напомнить заново
   }
   const updated = await s.update<CalendarEvent>('events', id, patch);
   const conflicts = updated.all_day ? [] : (await listEvents(s, updated.start_at, updated.end_at)).filter((e) => e.id !== id && !e.all_day);

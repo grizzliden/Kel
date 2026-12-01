@@ -132,14 +132,49 @@ export function takePreStarted(): PreStarted | null {
   return p;
 }
 
+let ruVoice: SpeechSynthesisVoice | null = null;
+function pickVoice() {
+  const vs = window.speechSynthesis?.getVoices() ?? [];
+  ruVoice = vs.find((v) => v.lang === 'ru-RU' && /milena|катя|katya/i.test(v.name)) ?? vs.find((v) => v.lang.startsWith('ru')) ?? null;
+}
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  pickVoice();
+  window.speechSynthesis.addEventListener?.('voiceschanged', pickVoice);
+}
+
+/**
+ * iOS разрешает озвучку только если синтез впервые запущен прямо в обработчике нажатия.
+ * Вызывать в onClick кнопки микрофона: беззвучная фраза «разблокирует» синтез для последующих ответов.
+ */
+let speechUnlocked = false;
+export function unlockSpeech() {
+  if (speechUnlocked || !('speechSynthesis' in window)) return;
+  speechUnlocked = true;
+  try {
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    u.lang = 'ru-RU';
+    window.speechSynthesis.speak(u);
+  } catch { /* */ }
+}
+
 export function speak(text: string) {
   if (!('speechSynthesis' in window) || !text) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text.replace(/\[Тест\]\s*/g, 'Тест. '));
-  u.lang = 'ru-RU';
-  const v = window.speechSynthesis.getVoices().find((x) => x.lang.startsWith('ru'));
-  if (v) u.voice = v;
-  window.speechSynthesis.speak(u);
+  const synth = window.speechSynthesis;
+  synth.cancel();
+  const clean = text.replace(/\[Тест\]\s*/g, 'Тест. ').replace(/[«»"]/g, '').replace(/⚠️/g, '');
+  // Длинный текст iOS иногда обрывает — читаем по предложениям
+  const parts = clean.match(/[^.!?\n]+[.!?]?/g) ?? [clean];
+  for (const p of parts) {
+    const u = new SpeechSynthesisUtterance(p.trim());
+    u.lang = 'ru-RU';
+    if (!ruVoice) pickVoice();
+    if (ruVoice) u.voice = ruVoice;
+    u.rate = 1.05;
+    synth.speak(u);
+  }
+  // iOS после записи с микрофона иногда оставляет синтез на паузе
+  if (synth.paused) synth.resume();
 }
 
 /** Сжать изображение до ≤1600px JPEG для разбора скриншота. */

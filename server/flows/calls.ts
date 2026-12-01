@@ -4,6 +4,7 @@ import { humanDate, localToISO, minutesOfDay, now } from '../../shared/time.js';
 import { askJSON } from '../ai.js';
 import { config } from '../config.js';
 import { createErrand, createEvent, isFree, updateErrand } from '../domain.js';
+import { notify } from '../push.js';
 import { startCall, toE164IL } from '../integrations/twilio.js';
 import type { UserStore } from '../store/types.js';
 
@@ -166,6 +167,7 @@ async function runSimulatedCall(s: UserStore, errand: Errand) {
 }
 
 export async function markNoAnswer(s: UserStore, errand: Errand) {
+  void notify(s.userId, { title: 'Не дозвонился', body: errand.title, url: `/?tab=errands&id=${errand.id}`, tag: `call-${errand.id}` });
   return updateErrand(s, errand.id, {
     status: 'no_answer', summary: 'Не ответили',
     follow_up_at: new Date(Date.now() + 2 * 3600000).toISOString(),
@@ -176,6 +178,7 @@ export async function markNoAnswer(s: UserStore, errand: Errand) {
 /** Итог звонка → поручение + календарь. Встреча добавляется, только если подтверждена и в пределах условий. */
 export async function finalizeCall(s: UserStore, errandId: string, o: CallOutcome) {
   const errand = (await s.get<Errand>('errands', errandId))!;
+  void notify(s.userId, { title: errand.title, body: o.summary_ru, url: `/?tab=errands&id=${errandId}`, tag: `call-${errandId}` });
   const p = errand.params as CallRequest;
   const sources = [{ kind: 'phone' as const, title: `Звонок в «${p.business}»${errand.mode === 'test' ? ' (тест)' : ''}`, note: o.facts_ru.join('; ') || o.summary_ru }];
   const follow_up_at = o.follow_up ? localToISO(o.follow_up.date, '10:00') : null;

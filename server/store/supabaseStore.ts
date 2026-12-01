@@ -71,6 +71,32 @@ export function createSupabaseStore(cfg: Cfg): StoreFactory {
       if (error) throw new Error(error.message);
       return data ?? [];
     },
+    async dueReminders(nowISO) {
+      const now = Date.parse(nowISO);
+      const { data, error } = await needService()
+        .from('events')
+        .select('id,user_id,start_at,reminder_min')
+        .is('reminded_at', null)
+        .not('reminder_min', 'is', null)
+        .eq('all_day', false)
+        .neq('status', 'cancelled')
+        .gt('start_at', new Date(now - 15 * 60000).toISOString())
+        .lte('start_at', new Date(now + 8 * 86400000).toISOString());
+      if (error) throw new Error(error.message);
+      return (data ?? []).filter((e: any) => Date.parse(e.start_at) - e.reminder_min * 60000 <= now).map((e: any) => ({ user_id: e.user_id, id: e.id }));
+    },
+    async getSecret(key) {
+      const { data, error } = await needService().from('app_secrets').select('value').eq('key', key).maybeSingle();
+      if (error) throw new Error(error.message);
+      return data?.value ?? null;
+    },
+    async setSecretOnce(key, value) {
+      const sb = needService();
+      const { error } = await sb.from('app_secrets').upsert({ key, value }, { onConflict: 'key', ignoreDuplicates: true });
+      if (error) throw new Error(error.message);
+      const { data } = await sb.from('app_secrets').select('value').eq('key', key).single();
+      return data!.value as string;
+    },
     async errandOwner(id) {
       const { data } = await needService().from('errands').select('user_id').eq('id', id).maybeSingle();
       return data?.user_id ?? null;

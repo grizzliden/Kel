@@ -6,11 +6,12 @@ import { DEFAULT_SETTINGS, type Settings } from '../../shared/types.js';
 import { matches, TABLE_DEFAULTS, type Query, type StoreFactory, type Table, type UserStore } from './types.js';
 
 interface DB {
-  events: any[]; tasks: any[]; errands: any[]; messages: any[]; attachments: any[];
+  events: any[]; tasks: any[]; errands: any[]; messages: any[]; attachments: any[]; push_subs: any[];
   profiles: Record<string, Settings>;
+  secrets: Record<string, string>;
 }
 
-const empty = (): DB => ({ events: [], tasks: [], errands: [], messages: [], attachments: [], profiles: {} });
+const empty = (): DB => ({ events: [], tasks: [], errands: [], messages: [], attachments: [], push_subs: [], profiles: {}, secrets: {} });
 
 export function createFileStore(file: string | null): StoreFactory {
   let db: DB = empty();
@@ -85,6 +86,21 @@ export function createFileStore(file: string | null): StoreFactory {
     },
     async errandOwner(id) {
       return db.errands.find((e) => e.id === id)?.user_id ?? null;
+    },
+    async dueReminders(nowISO) {
+      const now = Date.parse(nowISO);
+      return db.events
+        .filter((e) => e.reminder_min != null && !e.reminded_at && e.status !== 'cancelled' && !e.all_day)
+        .filter((e) => { const st = Date.parse(e.start_at); return st > now - 15 * 60000 && st - e.reminder_min * 60000 <= now; })
+        .map((e) => ({ user_id: e.user_id, id: e.id }));
+    },
+    async getSecret(key) {
+      return db.secrets[key] ?? null;
+    },
+    async setSecretOnce(key, value) {
+      db.secrets[key] ??= value;
+      persist();
+      return db.secrets[key];
     },
   };
 }

@@ -3,7 +3,8 @@ import type { Settings } from '../../shared/types';
 import { useApp } from '../App';
 import { ModeChip } from '../components/Bits';
 import { IconLeft } from '../components/Icons';
-import { api, signOut } from '../lib/api';
+import { api, post, signOut } from '../lib/api';
+import { enablePush, pushState, type PushState } from '../lib/push';
 
 export function SettingsScreen() {
   const { settings, setSettings, cfg, toast, goto } = useApp();
@@ -11,6 +12,8 @@ export function SettingsScreen() {
   const [busy, setBusy] = useState(false);
   const [keys, setKeys] = useState<Record<string, null | { start: string; length: number; end: string; hasSpaces: boolean }>>({});
   useEffect(() => { api('/me').then((r) => setKeys(r.keys ?? {})).catch(() => {}); }, []);
+  const [push, setPush] = useState<PushState | null>(null);
+  useEffect(() => { pushState().then(setPush).catch(() => setPush('unsupported')); }, []);
   const upd = <K extends keyof Settings>(k: K, v: Settings[K]) => set((x) => ({ ...x, [k]: v }));
 
   async function save() {
@@ -32,6 +35,21 @@ export function SettingsScreen() {
         <label className="field"><span>Имя помощника</span><input value={s.assistant_name} onChange={(e) => upd('assistant_name', e.target.value)} maxLength={40} /></label>
         <label className="field"><span>Как обращаться ко мне</span><input value={s.owner_name} onChange={(e) => upd('owner_name', e.target.value)} /></label>
         <label className="row"><span className="main">Озвучивать ответы на голосовые команды</span><input type="checkbox" checked={s.speak_replies} onChange={(e) => upd('speak_replies', e.target.checked)} style={{ width: 24, height: 24 }} /></label>
+      </div>
+      <div className="card">
+        <h2>Уведомления</h2>
+        <p className="sub" style={{ margin: '0 0 8px' }}>
+          {push === 'on' && 'Включены: напоминания о событиях, «освободилось окошко», итоги звонков.'}
+          {push === 'off' && 'Напоминания о событиях и новости по поручениям придут на этот iPhone.'}
+          {push === 'denied' && 'Уведомления запрещены. Включите: Настройки iPhone → Уведомления → Кэл.'}
+          {push === 'need-home-screen' && 'На iPhone уведомления работают, только если открыть Кэл с экрана «Домой».'}
+          {push === 'unsupported' && 'Этот браузер не поддерживает уведомления.'}
+        </p>
+        <div className="btns">
+          {push === 'off' && <button className="btn primary" onClick={async () => { try { setPush(await enablePush()); } catch (e: any) { toast(e.message); } }}>Включить уведомления</button>}
+          {push === 'on' && <button className="btn" onClick={async () => { const r = await post('/push/test', {}); toast(r.delivered ? 'Отправил тестовое уведомление' : 'Не доставлено — попробуйте включить заново'); }}>Проверить</button>}
+          {push === 'on' && <button className="btn" onClick={async () => { try { setPush(await enablePush()); toast('Подписка обновлена'); } catch (e: any) { toast(e.message); } }}>Переподключить</button>}
+        </div>
       </div>
       <div className="card">
         <h2>Дорога</h2>

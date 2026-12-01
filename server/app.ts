@@ -3,7 +3,8 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Attachment, CalendarEvent, Errand, Task } from '../shared/types.js';
 import { DEFAULT_SETTINGS } from '../shared/types.js';
-import { relativeDay, toLocalDate } from '../shared/time.js';
+import { relativeDay, toLocalDate, toLocalTime } from '../shared/time.js';
+import { notify, vapid } from './push.js';
 import { handleMessage, recentHistory } from './assistant/index.js';
 import { errandAction } from './assistant/tools.js';
 import { authenticate, checkPassword, issueLocalToken } from './auth.js';
@@ -112,8 +113,29 @@ app.post('/twilio/status', async (c) => {
 // ---------- Cron ----------
 
 export async function tick() {
-  const due = await getStore().dueErrands(new Date().toISOString());
-  let n = 0;
+  const nowISO = new Date().toISOString();
+  let reminders = 0;
+  try {
+    for (const d of await getStore().dueReminders(nowISO)) {
+      const s = getStore().service(d.user_id);
+      const ev = await s.get<CalendarEvent>('events', d.id);
+      if (!ev || (ev as any).reminded_at) continue;
+      await s.update('events', ev.id, { reminded_at: nowISO });
+      const mins = Math.round((Date.parse(ev.start_at) - Date.now()) / 60000);
+      const when = mins <= 1 ? 'сейчас' : mins < 60 ? `через ${mins} мин` : `в ${toLocalTime(ev.start_at)}`;
+      await notify(d.user_id, {
+        title: ev.title,
+        body: `${when}${mins > 1 && mins < 60 ? ` (${toLocalTime(ev.start_at)})` : ''}${ev.location ? ` · ${ev.location}` : ''}`,
+        url: `/?tab=calendar&date=${toLocalDate(ev.start_at)}`,
+        tag: `ev-${ev.id}`,
+      });
+      reminders++;
+    }
+  } catch (e: any) {
+    console.error('reminders:', e.message); // напр., миграция 0003 ещё не применена
+  }
+  const due = await getStore().dueErrands(nowISO);
+  let n = reminders;
   for (const d of due) {
     const s = getStore().service(d.user_id);
     const e = await s.get<Errand>('errands', d.id);
@@ -140,6 +162,25 @@ app.use('*', async (c, next) => {
   if (!u) return c.json({ error: 'Нужен вход' }, 401);
   c.set('store', getStore().forUser(u.id, u.token));
   await next();
+});
+
+// Push-подписки
+app.get('/push/key', async (c) => c.json({ publicKey: (await vapid(new URL(c.req.url).origin)).publicKey }));
+app.post('/push/subscribe', async (c) => {
+  const s = c.get('store');
+  const body = z.object({
+    endpoint: z.string().url().max(1000),
+    keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }),
+    device: z.string().max(200).nullish(),
+  }).parse(await c.req.json());
+  const existing = await s.list<any>('push_subs', { filters: [{ field: 'endpoint', op: 'eq', value: body.endpoint }] });
+  for (const e of existing) await s.remove('push_subs', e.id);
+  await s.insert('push_subs', { endpoint: body.endpoint, keys: body.keys, device: body.device ?? null });
+  return c.json({ ok: true });
+});
+app.post('/push/test', async (c) => {
+  const n = await notify(c.get('store').userId, { title: 'Кэл', body: 'Уведомления работают 👍', url: '/', tag: 'test' });
+  return c.json({ delivered: n });
 });
 
 app.get('/me', async (c) =>

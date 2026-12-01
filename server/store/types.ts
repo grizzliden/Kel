@@ -1,6 +1,6 @@
 import type { Settings } from '../../shared/types.js';
 
-export type Table = 'events' | 'tasks' | 'errands' | 'messages' | 'attachments';
+export type Table = 'events' | 'tasks' | 'errands' | 'messages' | 'attachments' | 'push_subs';
 
 export type Op = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'in';
 export interface Filter { field: string; op: Op; value: any }
@@ -30,11 +30,18 @@ export interface StoreFactory {
   service(userId: string): UserStore;
   /** Поручения, которым пора выполнить проверку (для всех пользователей). */
   dueErrands(nowISO: string): Promise<{ user_id: string; id: string }[]>;
+  /** События, по которым пора отправить напоминание (для всех пользователей). */
+  dueReminders(nowISO: string): Promise<{ user_id: string; id: string }[]>;
+  /** Служебные секреты сервера (VAPID). */
+  getSecret(key: string): Promise<string | null>;
+  /** Сохранить секрет, если его ещё нет; возвращает итоговое значение. */
+  setSecretOnce(key: string, value: string): Promise<string>;
   /** Поиск поручения по id без пользователя — только для вебхуков с проверенной подписью. */
   errandOwner(errandId: string): Promise<string | null>;
 }
 
 export const TABLE_DEFAULTS: Record<Table, Record<string, any>> = {
+  push_subs: { device: null },
   events: { all_day: false, location: null, kind: 'event', status: 'confirmed', reminder_min: 30, notes: null, source: 'manual', errand_id: null, attachment_ids: [] },
   tasks: { kind: 'task', notes: null, due_at: null, done: false, checklist: [], location: null, source: 'manual' },
   errands: { mode: 'test', params: {}, result: {}, summary: null, sources: [], event_id: null, question: null, options: [], handoff_url: null, next_check_at: null, follow_up_at: null, log: [] },

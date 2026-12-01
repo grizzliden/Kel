@@ -5,6 +5,7 @@ import { createErrand, createEvent, eventsOnDay, isFree, updateErrand } from '..
 import { book, catalog, findSlots, resolveMaster, resolveService, type CalmarkMaster, type CalmarkService } from '../integrations/calmark.js';
 import type { UserStore } from '../store/types.js';
 import { config } from '../config.js';
+import { notify } from '../push.js';
 
 export interface BarberRequest {
   date: string;
@@ -220,6 +221,7 @@ export async function checkWatch(s: UserStore, errand: Errand) {
     return updateErrand(s, errand.id, { status: 'needs_user_action', handoff_url: r.url, next_check_at: null, question: r.reason, params: { ...p, checks } }, r.reason);
   }
   if (r.slots.length) {
+    void notify(s.userId, { title: 'Освободилось окошко', body: `${c.master.name}, ${inDay(p.date)}: ${r.slots.slice(0, 3).join(', ')}. Это ещё не запись.`, url: `/?tab=errands&id=${errand.id}`, tag: `watch-${errand.id}` });
     const options: ErrandOption[] = r.slots.slice(0, 3).map((t) => ({ id: `slot:${p.date}:${t}`, label: `Записаться: ${slotLabel(c, p.date, t)}`, payload: { date: p.date, time: t } }));
     return updateErrand(s, errand.id, {
       status: 'slot_found', next_check_at: null, options, params: { ...p, checks },
