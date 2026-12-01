@@ -1,0 +1,14 @@
+import { vi } from 'vitest';
+import { createFileStore } from '../server/store/fileStore.js';
+import { setStore } from '../server/storeInstance.js';
+
+// Вторник, 1 декабря 2026, 10:00 по Иерусалиму (08:00 UTC)
+export const NOW = new Date('2026-12-01T08:00:00Z');
+
+export function freshStore(userId = 'u1') {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  const f = createFileStore(null);
+  setStore(f);
+  return { f, s: f.forUser(userId) };
+}

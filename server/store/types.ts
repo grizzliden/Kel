@@ -1,0 +1,56 @@
+import type { Settings } from '../../shared/types.js';
+
+export type Table = 'events' | 'tasks' | 'errands' | 'messages' | 'attachments';
+
+export type Op = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'in';
+export interface Filter { field: string; op: Op; value: any }
+export interface Query {
+  filters?: Filter[];
+  order?: { field: string; asc?: boolean };
+  limit?: number;
+}
+
+/** Хранилище, привязанное к одному пользователю. */
+export interface UserStore {
+  readonly userId: string;
+  list<T>(table: Table, q?: Query): Promise<T[]>;
+  get<T>(table: Table, id: string): Promise<T | null>;
+  insert<T>(table: Table, row: Record<string, any>): Promise<T>;
+  update<T>(table: Table, id: string, patch: Record<string, any>): Promise<T>;
+  remove(table: Table, id: string): Promise<void>;
+  getSettings(): Promise<Settings>;
+  saveSettings(s: Settings): Promise<Settings>;
+}
+
+export interface StoreFactory {
+  readonly kind: 'supabase' | 'file' | 'memory';
+  /** Запросы от имени пользователя (в Supabase — с его JWT, работает RLS). */
+  forUser(userId: string, accessToken?: string): UserStore;
+  /** Серверные задачи (cron, вебхуки Twilio): сервисный доступ, фильтр по user_id обязателен. */
+  service(userId: string): UserStore;
+  /** Поручения, которым пора выполнить проверку (для всех пользователей). */
+  dueErrands(nowISO: string): Promise<{ user_id: string; id: string }[]>;
+  /** Поиск поручения по id без пользователя — только для вебхуков с проверенной подписью. */
+  errandOwner(errandId: string): Promise<string | null>;
+}
+
+export const TABLE_DEFAULTS: Record<Table, Record<string, any>> = {
+  events: { all_day: false, location: null, kind: 'event', status: 'confirmed', reminder_min: 30, notes: null, source: 'manual', errand_id: null, attachment_ids: [] },
+  tasks: { kind: 'task', notes: null, due_at: null, done: false, checklist: [], location: null, source: 'manual' },
+  errands: { mode: 'test', params: {}, result: {}, summary: null, sources: [], event_id: null, question: null, options: [], handoff_url: null, next_check_at: null, follow_up_at: null, log: [] },
+  messages: { meta: {} },
+  attachments: { event_id: null, extracted: null },
+};
+
+export function matches(row: Record<string, any>, f: Filter): boolean {
+  const v = row[f.field];
+  switch (f.op) {
+    case 'eq': return v === f.value;
+    case 'neq': return v !== f.value;
+    case 'gt': return v != null && v > f.value;
+    case 'gte': return v != null && v >= f.value;
+    case 'lt': return v != null && v < f.value;
+    case 'lte': return v != null && v <= f.value;
+    case 'in': return (f.value as any[]).includes(v);
+  }
+}

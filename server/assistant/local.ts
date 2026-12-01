@@ -1,0 +1,171 @@
+// Локальный режим помощника (без ИИ): правила для основных команд. Явно помечается в интерфейсе.
+import type { AssistantAction, ChatMessage, Errand } from '../../shared/types.js';
+import { relativeDay, todayISODate, toLocalTime } from '../../shared/time.js';
+import { describeEvent, eventsOnDay, findEvents, freeTime, shiftEnd } from '../domain.js';
+import type { UserStore } from '../store/types.js';
+import { cleanTitle, findDate, findTime, norm, splitItems } from './ruParse.js';
+import { runTool } from './tools.js';
+
+interface PendingItem { title: string; date: string; kind: 'event' }
+export interface Pending { type: 'need_time'; items: PendingItem[] }
+
+export interface LocalResult { reply: string; actions: AssistantAction[]; pending?: Pending }
+
+const listJoin = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} и ${xs[xs.length - 1]}`);
+
+export async function runLocal(s: UserStore, text: string, history: ChatMessage[], today = todayISODate()): Promise<LocalResult> {
+  const t = norm(text).trim();
+  const actions: AssistantAction[] = [];
+  const tool = async (name: string, input: any) => {
+    const r = await runTool(s, name, input);
+    actions.push(...r.actions);
+    if (r.isError) throw new Error(r.content.replace(/^Ошибка: /, ''));
+    return JSON.parse(r.content);
+  };
+
+  // Ответ на уточняющий вопрос («во сколько заканчиваешь?»)
+  const lastBot = [...history].reverse().find((m) => m.role === 'assistant');
+  const pending = lastBot?.meta?.pending as Pending | undefined;
+  if (pending?.type === 'need_time') {
+    const th = findTime(/^\d/.test(t) ? `в ${t}` : t);
+    const tm = th.time ?? th.after;
+    if (tm) {
+      const done: string[] = [];
+      for (const it of pending.items) {
+        await tool('create_event', { title: it.title, date: it.date, start_time: tm });
+        done.push(`«${it.title}» ${relativeDay(it.date)} в ${tm}`);
+      }
+      return { reply: `Записал: ${listJoin(done)}.`, actions };
+    }
+  }
+
+  // «Что мне сказали в сервисе про запчасть?»
+  if (/что (мне )?(сказали|ответили)|что (там )?(с|по) поручени|чем закончил/.test(t)) {
+    const q = t.replace(/что (мне )?(сказали|ответили)|в|про|по|\?/g, ' ');
+    const r = await tool('find_errands', { query: q });
+    const e = r.errands[0];
+    if (!e) return { reply: 'Не нашёл такого поручения.', actions };
+    return { reply: `${e.title} (${e.status}): ${(e.summary ?? 'итога пока нет').replace(/[.\s]+$/, '')}.`, actions };
+  }
+
+  // Запись к барберу
+  if (/запиши меня|записаться|к барберу|на стрижку|постричься/.test(t) && !/^позвони/.test(t)) {
+    const [main, ...rest] = t.split(/если\s+(?:вс[её]\s+)?занят\S*/);
+    const d = findDate(main, today);
+    if (!d) return { reply: 'На какой день записать?', actions };
+    const tm = findTime(main);
+    const alt = rest.length ? findDate(rest.join(' '), today) : null;
+    const master = /миш/.test(t) ? 'Misha' : /гасан/.test(t) ? 'Gasan' : undefined;
+    const r = await tool('book_barber', { date: d.date, after: tm.after ?? tm.time ?? null, before: tm.before ?? null, master, alt_date: alt?.date ?? null });
+    let reply = r.message as string;
+    if (r.status === 'no_slots' && r.errand?.options?.length) reply += ` Варианты: ${r.errand.options.slice(0, 3).map((o: any) => o.label).join('; ')}.`;
+    return { reply, actions };
+  }
+
+  // «Поймай окошко»
+  if (/поймай окошко|лови окно|следи за окн/.test(t)) {
+    const d = findDate(t, today);
+    if (!d) return { reply: 'На какой день ловить окошко?', actions };
+    const tm = findTime(t);
+    await tool('watch_barber', { date: d.date, after: tm.after ?? tm.time ?? null, before: tm.before ?? null });
+    return { reply: `Слежу за окошками ${relativeDay(d.date)}. Сообщу, когда освободится время — это ещё не будет записью.`, actions };
+  }
+
+  // «Позвони в …»
+  let m = text.trim().match(/^позвони(?:те)?\s+(?:в|во|на)?\s*(.+?)\s+(?:и|чтобы)\s+(.+)$/i);
+  if (m) {
+    const d = findDate(m[2], today);
+    const tm = findTime(m[2]);
+    const r = await tool('call_business', { business: m[1], goal: text, date: d?.date ?? null, after: tm.after ?? tm.time ?? null, before: tm.before ?? null });
+    return { reply: r.message, actions };
+  }
+
+  // «Узнай / проверь …»
+  if (/^(узнай|проверь|выясни|найди|поищи)/.test(t)) {
+    const r = await tool('web_research', { question: text });
+    return { reply: r.answer, actions };
+  }
+
+  // «Перенеси … на …»
+  m = t.match(/^(?:перенеси|передвинь|сдвинь|перемести)\s+(.+?)\s+(на|в|во)\s+(.+)$/);
+  if (m) {
+    const evs = await findEvents(s, m[1]);
+    if (!evs.length) return { reply: `Не нашёл событие «${m[1]}».`, actions };
+    const ev = evs[0];
+    const target = `${m[2]} ${m[3]}`;
+    const d = findDate(target, today);
+    const tm = findTime(target);
+    if (!d && !tm.time) return { reply: 'На какой день или время перенести?', actions };
+    const r = await tool('update_event', { event_id: ev.id, date: d?.date, start_time: tm.time });
+    const c = r.conflicts?.length ? ` Пересекается с «${r.conflicts[0].title}».` : '';
+    return { reply: `Перенёс «${ev.title}» на ${relativeDay(r.updated.date)}${r.updated.start ? ` в ${r.updated.start}` : ''}.${c}`, actions };
+  }
+
+  // «Удали/отмени …»
+  m = t.match(/^(?:удали|отмени)\s+(?:событие\s+)?(.+)$/);
+  if (m) {
+    const evs = await findEvents(s, m[1]);
+    if (!evs.length) return { reply: `Не нашёл «${m[1]}».`, actions };
+    await tool('delete_event', { event_id: evs[0].id });
+    return { reply: `Удалил: ${describeEvent(evs[0])}.`, actions };
+  }
+
+  // «Что у меня завтра? Есть ли свободное время после четырёх?»
+  if (/что у меня|какие (у меня )?планы|расписани|что сегодня|что завтра|свободн/.test(t)) {
+    const d = findDate(t, today)?.date ?? today;
+    const evs = await eventsOnDay(s, d);
+    const parts: string[] = [];
+    parts.push(evs.length ? `${relativeDay(d)[0].toUpperCase() + relativeDay(d).slice(1)}: ${evs.map((e) => `${e.all_day ? '' : toLocalTime(e.start_at) + ' '}${e.title}`).join(', ')}.` : `${relativeDay(d)[0].toUpperCase() + relativeDay(d).slice(1)} событий нет.`);
+    if (/свободн/.test(t)) {
+      const tm = findTime(t);
+      const free = await freeTime(s, d, tm.after ?? tm.time ?? '08:00', tm.before ?? '22:00', 30);
+      parts.push(free.length ? `Свободно: ${free.map((w) => `${w.start}–${w.end}`).join(', ')}.` : 'Свободного времени нет.');
+    }
+    const errands = (await s.list<Errand>('errands', {})).filter((e) => ['needs_confirmation', 'needs_user_action', 'slot_found'].includes(e.status));
+    if (errands.length && d === today) parts.push(`Ждут вашего ответа: ${errands.length}.`);
+    return { reply: parts.join(' '), actions };
+  }
+
+  // Иначе — список дел: события, задачи, заметки.
+  const items = splitItems(text);
+  const done: string[] = [];
+  const needTime: PendingItem[] = [];
+  for (const raw of items) {
+    const it = norm(raw);
+    if (/^(заметка|запомни|запиши что|на заметку)/.test(it)) {
+      const body = raw.replace(/^(заметка|запомни|запиши что|на заметку)[:,]?\s*/i, '');
+      await tool('create_note', { text: body });
+      done.push(`заметка «${body}»`);
+      continue;
+    }
+    const d = findDate(raw, today);
+    const tm = findTime(raw);
+    const title = cleanTitle(raw, [d?.match ?? '', ...tm.match]);
+    if (!title) continue;
+    if (d && d.deadline) {
+      await tool('create_task', { title, due_date: d.date });
+      done.push(`задача «${title}» до ${relativeDay(d.date)}`);
+    } else if (tm.afterWork) {
+      const date = d?.date ?? today;
+      const end = await shiftEnd(s, date);
+      if (end) {
+        await tool('create_event', { title, date, start_time: end });
+        done.push(`«${title}» ${relativeDay(date)} в ${end} (после смены)`);
+      } else needTime.push({ title, date, kind: 'event' });
+    } else if (tm.time || tm.after) {
+      const date = d?.date ?? today;
+      await tool('create_event', { title, date, start_time: tm.time ?? tm.after, end_time: tm.before ?? null });
+      done.push(`«${title}» ${relativeDay(date)} в ${tm.time ?? tm.after}`);
+    } else {
+      await tool('create_task', { title, due_date: d?.date ?? null });
+      done.push(`задача «${title}»${d ? ` на ${relativeDay(d.date)}` : ''}`);
+    }
+  }
+  if (needTime.length) {
+    const reply = `${done.length ? `Записал: ${listJoin(done)}. ` : ''}Во сколько вы заканчиваете работу ${relativeDay(needTime[0].date)}? Смены в календаре нет.`;
+    return { reply, actions, pending: { type: 'need_time', items: needTime } };
+  }
+  if (!done.length) return { reply: 'Не понял. Скажите, например: «В четверг в 18:00 забрать машину».', actions };
+  return { reply: `Записал: ${listJoin(done)}.`, actions };
+}
+

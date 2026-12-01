@@ -1,0 +1,291 @@
+// HTTP API (Hono). Один и тот же app работает локально (Node) и на Vercel.
+import { Hono } from 'hono';
+import { z } from 'zod';
+import type { Attachment, CalendarEvent, Errand, Task } from '../shared/types.js';
+import { DEFAULT_SETTINGS } from '../shared/types.js';
+import { relativeDay, toLocalDate } from '../shared/time.js';
+import { handleMessage, recentHistory } from './assistant/index.js';
+import { errandAction } from './assistant/tools.js';
+import { authenticate, checkPassword, issueLocalToken } from './auth.js';
+import { config, integrations } from './config.js';
+import { createEvent, createTask, listEvents, openTasks, updateEvent, updateErrand } from './domain.js';
+import { briefing } from './flows/briefing.js';
+import { checkWatch } from './flows/calmark.js';
+import { agentStep, finalizeCall, markNoAnswer, type CallRequest, type Turn } from './flows/calls.js';
+import { extractFromImage } from './flows/screenshot.js';
+import { alongTheWay, departure } from './flows/travel.js';
+import { twimlSayGather, twimlSayHangup, validTwilioSignature } from './integrations/twilio.js';
+import { sttAvailable, transcribe } from './integrations/stt.js';
+import { getStore } from './storeInstance.js';
+import type { UserStore } from './store/types.js';
+
+type Env = { Variables: { store: UserStore } };
+export const app = new Hono<Env>().basePath('/api');
+
+const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const TIME = z.string().regex(/^\d{2}:\d{2}$/);
+
+app.onError((err, c) => {
+  if (err instanceof z.ZodError) return c.json({ error: 'Некорректные данные', details: err.issues.map((i) => i.path.join('.') + ': ' + i.message) }, 400);
+  console.error(err);
+  return c.json({ error: err.message || 'Ошибка сервера' }, 500);
+});
+
+// ---------- Публичное ----------
+
+app.get('/config', (c) =>
+  c.json({
+    authMode: config.useSupabase ? 'supabase' : 'local',
+    supabaseUrl: config.useSupabase ? config.supabaseUrl : null,
+    supabaseAnonKey: config.useSupabase ? config.supabaseAnonKey : null,
+    serverStt: sttAvailable(),
+    integrations: integrations(),
+  }),
+);
+
+app.post('/auth/login', async (c) => {
+  if (config.useSupabase) return c.json({ error: 'Вход через Supabase' }, 400);
+  const { password } = z.object({ password: z.string().max(200) }).parse(await c.req.json());
+  const ip = c.req.header('x-forwarded-for')?.split(',')[0] ?? 'local';
+  const r = checkPassword(password, ip);
+  if (!r.ok) return c.json({ error: r.error }, 401);
+  return c.json({ token: issueLocalToken() });
+});
+
+// ---------- Twilio (подпись проверяется) ----------
+
+async function twilioGuard(c: any) {
+  const form = Object.fromEntries(Object.entries(await c.req.parseBody()).map(([k, v]) => [k, String(v)]));
+  const u = new URL(c.req.url);
+  const publicUrl = `${config.publicBaseUrl}${u.pathname}${u.search}`;
+  if (!validTwilioSignature(publicUrl, form, c.req.header('x-twilio-signature'))) return { ok: false as const };
+  const errandId = u.searchParams.get('e') ?? '';
+  const owner = await getStore().errandOwner(errandId);
+  if (!owner) return { ok: false as const };
+  return { ok: true as const, form, errandId, s: getStore().service(owner), silence: u.searchParams.get('silence') === '1' };
+}
+
+const twiml = (c: any, xml: string) => c.body(xml, 200, { 'Content-Type': 'text/xml; charset=utf-8' });
+
+app.post('/twilio/voice', async (c) => {
+  const g = await twilioGuard(c);
+  if (!g.ok) return c.text('forbidden', 403);
+  const errand = (await g.s.get<Errand>('errands', g.errandId))!;
+  const settings = await g.s.getSettings();
+  const step = await agentStep(errand.params as CallRequest, [], settings.owner_name);
+  const transcript: Turn[] = [{ who: 'agent', text: step.say_he, at: new Date().toISOString() }];
+  await updateErrand(g.s, errand.id, { result: { ...errand.result, transcript } }, 'Ответили, идёт разговор');
+  return twiml(c, twimlSayGather(step.say_he, `${config.publicBaseUrl}/api/twilio/turn?e=${errand.id}`));
+});
+
+app.post('/twilio/turn', async (c) => {
+  const g = await twilioGuard(c);
+  if (!g.ok) return c.text('forbidden', 403);
+  const errand = (await g.s.get<Errand>('errands', g.errandId))!;
+  const transcript: Turn[] = [...(errand.result.transcript ?? [])];
+  const heard = g.form.SpeechResult?.trim();
+  transcript.push({ who: 'them', text: heard || '(молчание)', at: new Date().toISOString() });
+  const settings = await g.s.getSettings();
+  const step = await agentStep(errand.params as CallRequest, transcript, settings.owner_name);
+  transcript.push({ who: 'agent', text: step.say_he, at: new Date().toISOString() });
+  await g.s.update('errands', errand.id, { result: { ...errand.result, transcript } });
+  const tooLong = transcript.length > 26;
+  if ((step.end_call && step.outcome) || tooLong) {
+    await finalizeCall(g.s, errand.id, step.outcome ?? { status: 'no_agreement', summary_ru: 'Разговор затянулся и был завершён.', appointment: null, offer: null, price: null, facts_ru: [], follow_up: null });
+    return twiml(c, twimlSayHangup(step.say_he));
+  }
+  return twiml(c, twimlSayGather(step.say_he, `${config.publicBaseUrl}/api/twilio/turn?e=${errand.id}`));
+});
+
+app.post('/twilio/status', async (c) => {
+  const g = await twilioGuard(c);
+  if (!g.ok) return c.text('forbidden', 403);
+  const errand = (await g.s.get<Errand>('errands', g.errandId))!;
+  const st = g.form.CallStatus;
+  if (['no-answer', 'busy', 'failed', 'canceled'].includes(st) && errand.status === 'working') await markNoAnswer(g.s, errand);
+  else if (st === 'completed' && errand.status === 'working') {
+    await updateErrand(g.s, errand.id, { status: 'failed', summary: 'Звонок завершился без итога' }, 'Связь прервалась');
+  }
+  return c.text('ok');
+});
+
+// ---------- Cron ----------
+
+export async function tick() {
+  const due = await getStore().dueErrands(new Date().toISOString());
+  let n = 0;
+  for (const d of due) {
+    const s = getStore().service(d.user_id);
+    const e = await s.get<Errand>('errands', d.id);
+    if (e?.type === 'calmark_watch') { await checkWatch(s, e); n++; }
+    else if (e) await s.update('errands', e.id, { next_check_at: null });
+  }
+  return n;
+}
+
+app.post('/cron/tick', async (c) => {
+  if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.text('forbidden', 403);
+  return c.json({ processed: await tick() });
+});
+app.get('/cron/tick', async (c) => {
+  // Vercel Cron делает GET с заголовком Authorization: Bearer $CRON_SECRET
+  if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.text('forbidden', 403);
+  return c.json({ processed: await tick() });
+});
+
+// ---------- Всё остальное — только после входа ----------
+
+app.use('*', async (c, next) => {
+  const u = await authenticate(c.req.header('authorization'));
+  if (!u) return c.json({ error: 'Нужен вход' }, 401);
+  c.set('store', getStore().forUser(u.id, u.token));
+  await next();
+});
+
+app.get('/me', async (c) => c.json({ settings: await c.get('store').getSettings() }));
+
+const SettingsSchema = z.object({
+  assistant_name: z.string().min(1).max(40),
+  owner_name: z.string().max(60),
+  speak_replies: z.boolean(),
+  home_address: z.string().max(300),
+  work_address: z.string().max(300),
+  parking_buffer_min: z.number().int().min(0).max(120),
+  default_event_min: z.number().int().min(5).max(600),
+  calmark: z.object({ url: z.string().url().max(300), master: z.string().max(60), service: z.string().max(100) }),
+  call_price_limit: z.number().min(0).max(100000).nullable(),
+});
+
+app.put('/settings', async (c) => {
+  const s = c.get('store');
+  const cur = await s.getSettings();
+  const next = SettingsSchema.parse({ ...DEFAULT_SETTINGS, ...cur, ...(await c.req.json()) });
+  return c.json({ settings: await s.saveSettings(next) });
+});
+
+// События
+app.get('/events', async (c) => {
+  const from = z.string().datetime({ offset: true }).parse(c.req.query('from'));
+  const to = z.string().datetime({ offset: true }).parse(c.req.query('to'));
+  return c.json({ events: await listEvents(c.get('store'), from, to) });
+});
+
+const EventBody = z.object({
+  title: z.string().min(1).max(200), date: DATE, start_time: TIME.nullish(), end_time: TIME.nullish(), duration_min: z.number().int().min(5).max(1440).nullish(),
+  location: z.string().max(300).nullish(), reminder_min: z.number().int().min(0).max(10080).nullish(), notes: z.string().max(4000).nullish(),
+  kind: z.enum(['event', 'shift', 'appointment']).optional(), status: z.enum(['confirmed', 'pending', 'cancelled']).optional(),
+});
+
+app.post('/events', async (c) => c.json(await createEvent(c.get('store'), { ...EventBody.parse(await c.req.json()), source: 'manual' })));
+app.patch('/events/:id', async (c) => c.json(await updateEvent(c.get('store'), c.req.param('id'), EventBody.partial().parse(await c.req.json()))));
+app.delete('/events/:id', async (c) => {
+  await c.get('store').remove('events', c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// Задачи и заметки
+app.get('/tasks', async (c) => {
+  const s = c.get('store');
+  const all = c.req.query('all') === '1';
+  const tasks = all ? await s.list<Task>('tasks', { order: { field: 'created_at', asc: false }, limit: 300 }) : await openTasks(s);
+  return c.json({ tasks });
+});
+const TaskBody = z.object({
+  title: z.string().min(1).max(500), kind: z.enum(['task', 'note']).optional(), due_date: DATE.nullish(), due_time: TIME.nullish(),
+  notes: z.string().max(4000).nullish(), checklist: z.array(z.string().max(200)).max(50).optional(), location: z.string().max(300).nullish(),
+});
+app.post('/tasks', async (c) => c.json({ task: await createTask(c.get('store'), { ...TaskBody.parse(await c.req.json()), source: 'manual' }) }));
+app.patch('/tasks/:id', async (c) => {
+  const body = z.object({
+    title: z.string().min(1).max(500).optional(), done: z.boolean().optional(), notes: z.string().max(4000).nullish(),
+    checklist: z.array(z.object({ text: z.string().max(200), done: z.boolean() })).max(50).optional(), due_at: z.string().datetime({ offset: true }).nullish(),
+    location: z.string().max(300).nullish(),
+  }).parse(await c.req.json());
+  return c.json({ task: await c.get('store').update<Task>('tasks', c.req.param('id'), body) });
+});
+app.delete('/tasks/:id', async (c) => {
+  await c.get('store').remove('tasks', c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// Поручения
+app.get('/errands', async (c) => c.json({ errands: await c.get('store').list<Errand>('errands', { order: { field: 'updated_at', asc: false }, limit: 100 }) }));
+app.get('/errands/:id', async (c) => {
+  const s = c.get('store');
+  const e = await s.get<Errand>('errands', c.req.param('id'));
+  if (!e) return c.json({ error: 'Не найдено' }, 404);
+  const event = e.event_id ? await s.get<CalendarEvent>('events', e.event_id) : null;
+  return c.json({ errand: e, event });
+});
+app.post('/errands/:id/reply', async (c) => {
+  const s = c.get('store');
+  const { option_id } = z.object({ option_id: z.string().max(100) }).parse(await c.req.json());
+  const e = await s.get<Errand>('errands', c.req.param('id'));
+  if (!e) return c.json({ error: 'Не найдено' }, 404);
+  const r = await errandAction(s, e, option_id);
+  await s.insert('messages', { role: 'assistant', content: r.message, meta: { engine: 'local', errand_id: e.id } });
+  return c.json(r);
+});
+
+// Помощник
+app.post('/assistant', async (c) => {
+  const { text } = z.object({ text: z.string().max(4000) }).parse(await c.req.json());
+  return c.json(await handleMessage(c.get('store'), text));
+});
+app.get('/assistant/history', async (c) => c.json({ messages: await recentHistory(c.get('store'), 30) }));
+
+app.post('/stt', async (c) => {
+  if (!sttAvailable()) return c.json({ error: 'Серверное распознавание не настроено', fallback: 'browser' }, 501);
+  const form = await c.req.parseBody();
+  const file = form.audio;
+  if (!(file instanceof Blob) || file.size > 15 * 1024 * 1024) return c.json({ error: 'Нет аудио' }, 400);
+  return c.json(await transcribe(file, (file as File).name || 'voice.m4a'));
+});
+
+// Сводка, дорога
+app.get('/today', async (c) => c.json(await briefing(c.get('store'), c.req.query('date') ?? undefined)));
+app.get('/travel/:eventId', async (c) => {
+  const s = c.get('store');
+  const ev = await s.get<CalendarEvent>('events', c.req.param('eventId'));
+  if (!ev) return c.json({ error: 'Не найдено' }, 404);
+  return c.json({ travel: await departure(s, ev) });
+});
+app.get('/along', async (c) => {
+  const r = await alongTheWay(c.get('store'), DATE.parse(c.req.query('date')));
+  return c.json({ ...r, suggestions: r.suggestions.map((x) => ({ task: x.task, event: x.event, reason: x.reason })) });
+});
+
+// Скриншоты
+app.post('/screenshots', async (c) => {
+  const s = c.get('store');
+  const body = z.object({ image_base64: z.string().max(5_800_000), mime: z.enum(['image/jpeg', 'image/png', 'image/webp']), event_id: z.string().uuid().nullish() }).parse(await c.req.json());
+  let extracted = null;
+  let error: string | null = null;
+  try { extracted = await extractFromImage(body.image_base64, body.mime); } catch (e: any) { error = e.message; }
+  const att = await s.insert<Attachment>('attachments', { mime: body.mime, data_base64: body.image_base64, extracted, event_id: body.event_id ?? null });
+  if (body.event_id) {
+    const ev = await s.get<CalendarEvent>('events', body.event_id);
+    if (ev) await s.update('events', ev.id, { attachment_ids: [...ev.attachment_ids, att.id] });
+  }
+  return c.json({ attachment_id: att.id, extracted, error });
+});
+app.post('/screenshots/:id/apply', async (c) => {
+  const s = c.get('store');
+  const att = await s.get<Attachment>('attachments', c.req.param('id'));
+  if (!att?.extracted) return c.json({ error: 'Нет распознанных данных' }, 400);
+  const x = att.extracted as any;
+  const { as } = z.object({ as: z.enum(['event', 'task']) }).parse(await c.req.json());
+  if (as === 'event' && x.date) {
+    const { event } = await createEvent(s, { title: x.title_ru, date: x.date, start_time: x.time, end_time: x.end_time, location: x.address, notes: x.summary_ru + (x.amount ? `\nСумма: ${x.amount} ${x.currency ?? '₪'}` : ''), source: 'screenshot' });
+    await s.update('events', event.id, { attachment_ids: [att.id] });
+    await s.update('attachments', att.id, { event_id: event.id });
+    return c.json({ event, message: `Добавил: ${x.title_ru}, ${relativeDay(toLocalDate(event.start_at))}` });
+  }
+  const task = await createTask(s, { title: x.title_ru, due_date: x.deadline ?? x.date, notes: x.summary_ru + (x.amount ? `\nСумма: ${x.amount} ${x.currency ?? '₪'}` : ''), source: 'screenshot' });
+  return c.json({ task, message: `Добавил задачу: ${x.title_ru}` });
+});
+app.get('/attachments/:id', async (c) => {
+  const att = await c.get('store').get<Attachment>('attachments', c.req.param('id'));
+  if (!att) return c.json({ error: 'Не найдено' }, 404);
+  return c.json({ id: att.id, mime: att.mime, data_base64: att.data_base64, extracted: att.extracted });
+});

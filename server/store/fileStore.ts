@@ -1,0 +1,90 @@
+// Локальное хранилище для разработки и тестов: JSON-файл (или только память).
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DEFAULT_SETTINGS, type Settings } from '../../shared/types.js';
+import { matches, TABLE_DEFAULTS, type Query, type StoreFactory, type Table, type UserStore } from './types.js';
+
+interface DB {
+  events: any[]; tasks: any[]; errands: any[]; messages: any[]; attachments: any[];
+  profiles: Record<string, Settings>;
+}
+
+const empty = (): DB => ({ events: [], tasks: [], errands: [], messages: [], attachments: [], profiles: {} });
+
+export function createFileStore(file: string | null): StoreFactory {
+  let db: DB = empty();
+  if (file && fs.existsSync(file)) {
+    try { db = { ...empty(), ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch { db = empty(); }
+  }
+  let timer: NodeJS.Timeout | null = null;
+  const persist = () => {
+    if (!file) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file + '.tmp', JSON.stringify(db));
+      fs.renameSync(file + '.tmp', file);
+    }, 50);
+  };
+
+  const userStore = (userId: string): UserStore => ({
+    userId,
+    async list<T>(table: Table, q: Query = {}) {
+      let rows = db[table].filter((r) => r.user_id === userId);
+      for (const f of q.filters ?? []) rows = rows.filter((r) => matches(r, f));
+      if (q.order) {
+        const { field, asc = true } = q.order;
+        rows = [...rows].sort((a, b) => ((a[field] ?? '') < (b[field] ?? '') ? -1 : (a[field] ?? '') > (b[field] ?? '') ? 1 : 0) * (asc ? 1 : -1));
+      }
+      if (q.limit) rows = rows.slice(0, q.limit);
+      return structuredClone(rows) as T[];
+    },
+    async get<T>(table: Table, id: string) {
+      const r = db[table].find((x) => x.id === id && x.user_id === userId);
+      return r ? (structuredClone(r) as T) : null;
+    },
+    async insert<T>(table: Table, row: Record<string, any>) {
+      const ts = new Date().toISOString();
+      const rec = { ...TABLE_DEFAULTS[table], ...row, id: row.id ?? crypto.randomUUID(), user_id: userId, created_at: ts, updated_at: ts };
+      db[table].push(rec);
+      persist();
+      return structuredClone(rec) as T;
+    },
+    async update<T>(table: Table, id: string, patch: Record<string, any>) {
+      const r = db[table].find((x) => x.id === id && x.user_id === userId);
+      if (!r) throw new Error('Запись не найдена');
+      const { id: _i, user_id: _u, created_at: _c, ...rest } = patch;
+      Object.assign(r, rest, { updated_at: new Date().toISOString() });
+      persist();
+      return structuredClone(r) as T;
+    },
+    async remove(table: Table, id: string) {
+      db[table] = db[table].filter((x) => !(x.id === id && x.user_id === userId));
+      persist();
+    },
+    async getSettings() {
+      const s = db.profiles[userId];
+      return { ...DEFAULT_SETTINGS, ...s, calmark: { ...DEFAULT_SETTINGS.calmark, ...(s?.calmark ?? {}) } };
+    },
+    async saveSettings(s: Settings) {
+      db.profiles[userId] = s;
+      persist();
+      return s;
+    },
+  });
+
+  return {
+    kind: file ? 'file' : 'memory',
+    forUser: (userId) => userStore(userId),
+    service: (userId) => userStore(userId),
+    async dueErrands(nowISO) {
+      return db.errands
+        .filter((e) => e.next_check_at && e.next_check_at <= nowISO && !['confirmed', 'done', 'failed', 'cancelled'].includes(e.status))
+        .map((e) => ({ user_id: e.user_id, id: e.id }));
+    },
+    async errandOwner(id) {
+      return db.errands.find((e) => e.id === id)?.user_id ?? null;
+    },
+  };
+}

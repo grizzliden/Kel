@@ -1,0 +1,183 @@
+// Доменные операции: используются и REST-маршрутами, и инструментами помощника.
+import type { CalendarEvent, Errand, ErrandStatus, Task } from '../shared/types.js';
+import { dayBounds, freeWindows, localToISO, toLocalDate, toLocalTime, fmtRange, relativeDay, type Interval } from '../shared/time.js';
+import type { UserStore } from './store/types.js';
+
+export async function listEvents(s: UserStore, from: string, to: string): Promise<CalendarEvent[]> {
+  const rows = await s.list<CalendarEvent>('events', {
+    filters: [
+      { field: 'start_at', op: 'lt', value: to },
+      { field: 'end_at', op: 'gt', value: from },
+    ],
+    order: { field: 'start_at', asc: true },
+  });
+  return rows.filter((e) => e.status !== 'cancelled');
+}
+
+export async function eventsOnDay(s: UserStore, date: string) {
+  const { from, to } = dayBounds(date);
+  return listEvents(s, from, to);
+}
+
+export interface EventInput {
+  title: string;
+  date: string; // YYYY-MM-DD (Иерусалим)
+  start_time?: string | null; // HH:mm
+  end_time?: string | null;
+  duration_min?: number | null;
+  location?: string | null;
+  kind?: CalendarEvent['kind'];
+  status?: CalendarEvent['status'];
+  reminder_min?: number | null;
+  notes?: string | null;
+  source?: CalendarEvent['source'];
+  errand_id?: string | null;
+}
+
+export function eventTimes(input: Pick<EventInput, 'date' | 'start_time' | 'end_time' | 'duration_min'>, defaultMin = 60) {
+  if (!input.start_time) {
+    const { from, to } = dayBounds(input.date);
+    return { start_at: from, end_at: to, all_day: true };
+  }
+  const start_at = localToISO(input.date, input.start_time);
+  let end_at: string;
+  if (input.end_time) {
+    end_at = localToISO(input.date, input.end_time);
+    if (end_at <= start_at) end_at = new Date(Date.parse(end_at) + 86400000).toISOString(); // смена через полночь
+  } else {
+    end_at = new Date(Date.parse(start_at) + (input.duration_min ?? defaultMin) * 60000).toISOString();
+  }
+  return { start_at, end_at, all_day: false };
+}
+
+export async function createEvent(s: UserStore, input: EventInput) {
+  const settings = await s.getSettings();
+  const t = eventTimes(input, settings.default_event_min);
+  const conflicts = t.all_day ? [] : (await listEvents(s, t.start_at, t.end_at)).filter((e) => !e.all_day);
+  const ev = await s.insert<CalendarEvent>('events', {
+    title: input.title.trim(),
+    ...t,
+    location: input.location ?? null,
+    kind: input.kind ?? 'event',
+    status: input.status ?? 'confirmed',
+    reminder_min: input.reminder_min ?? (t.all_day ? null : 30),
+    notes: input.notes ?? null,
+    source: input.source ?? 'manual',
+    errand_id: input.errand_id ?? null,
+  });
+  return { event: ev, conflicts };
+}
+
+export interface EventPatch {
+  title?: string;
+  date?: string;
+  start_time?: string | null;
+  end_time?: string | null;
+  duration_min?: number | null;
+  location?: string | null;
+  status?: CalendarEvent['status'];
+  reminder_min?: number | null;
+  notes?: string | null;
+}
+
+/** Перенос/изменение. Если меняется только дата — время и длительность сохраняются. */
+export async function updateEvent(s: UserStore, id: string, p: EventPatch) {
+  const ev = await s.get<CalendarEvent>('events', id);
+  if (!ev) throw new Error('Событие не найдено');
+  const patch: Record<string, any> = {};
+  for (const k of ['title', 'location', 'status', 'reminder_min', 'notes'] as const) if (p[k] !== undefined) patch[k] = p[k];
+  if (p.date || p.start_time !== undefined || p.end_time !== undefined || p.duration_min) {
+    const date = p.date ?? toLocalDate(ev.start_at);
+    const durationMin = p.duration_min ?? Math.round((Date.parse(ev.end_at) - Date.parse(ev.start_at)) / 60000);
+    const startTime = p.start_time === undefined ? (ev.all_day ? null : toLocalTime(ev.start_at)) : p.start_time;
+    Object.assign(patch, eventTimes({ date, start_time: startTime, end_time: p.end_time ?? null, duration_min: durationMin }));
+  }
+  const updated = await s.update<CalendarEvent>('events', id, patch);
+  const conflicts = updated.all_day ? [] : (await listEvents(s, updated.start_at, updated.end_at)).filter((e) => e.id !== id && !e.all_day);
+  return { event: updated, conflicts };
+}
+
+const norm = (x: string) => x.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+
+/** Нечёткий поиск событий по названию (для «перенеси стрижку на…»). */
+export async function findEvents(s: UserStore, query: string, from?: string, to?: string) {
+  const f = from ?? new Date(Date.now() - 7 * 86400000).toISOString();
+  const t = to ?? new Date(Date.now() + 90 * 86400000).toISOString();
+  const all = await listEvents(s, f, t);
+  const words = norm(query).split(' ').filter((w) => w.length > 2).map((w) => w.slice(0, Math.max(3, w.length - 2)));
+  if (!words.length) return [];
+  return all
+    .map((e) => ({ e, score: words.filter((w) => norm(e.title + ' ' + (e.location ?? '')).includes(w)).length }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.e.start_at.localeCompare(b.e.start_at))
+    .map((x) => x.e);
+}
+
+/** Конец рабочей смены в этот день (по событиям kind=shift). */
+export async function shiftEnd(s: UserStore, date: string): Promise<string | null> {
+  const shifts = (await eventsOnDay(s, date)).filter((e) => e.kind === 'shift');
+  if (!shifts.length) return null;
+  const last = shifts.sort((a, b) => b.end_at.localeCompare(a.end_at))[0];
+  return toLocalTime(last.end_at);
+}
+
+export async function freeTime(s: UserStore, date: string, after = '08:00', before = '22:00', minMinutes = 30) {
+  const from = localToISO(date, after);
+  const to = localToISO(date, before);
+  const busy: Interval[] = (await listEvents(s, from, to)).filter((e) => !e.all_day).map((e) => ({ start: e.start_at, end: e.end_at }));
+  return freeWindows(busy, from, to, minMinutes).map((w) => ({ start: toLocalTime(w.start), end: toLocalTime(w.end) }));
+}
+
+export async function isFree(s: UserStore, startISO: string, endISO: string) {
+  const ev = (await listEvents(s, startISO, endISO)).filter((e) => !e.all_day);
+  return { free: ev.length === 0, conflicts: ev };
+}
+
+export function describeEvent(e: CalendarEvent): string {
+  const when = e.all_day ? `${relativeDay(toLocalDate(e.start_at))}, весь день` : `${relativeDay(toLocalDate(e.start_at))} ${fmtRange(e.start_at, e.end_at)}`;
+  return `${e.title} — ${when}${e.location ? `, ${e.location}` : ''}${e.status === 'pending' ? ' (не подтверждено)' : ''}`;
+}
+
+// ---- Задачи и заметки ----
+
+export interface TaskInput {
+  title: string;
+  kind?: 'task' | 'note';
+  due_date?: string | null; // YYYY-MM-DD
+  due_time?: string | null;
+  notes?: string | null;
+  checklist?: string[];
+  location?: string | null;
+  source?: Task['source'];
+}
+
+export async function createTask(s: UserStore, input: TaskInput) {
+  const due_at = input.due_date ? localToISO(input.due_date, input.due_time ?? '23:59') : null;
+  return s.insert<Task>('tasks', {
+    title: input.title.trim(),
+    kind: input.kind ?? 'task',
+    due_at,
+    notes: input.notes ?? null,
+    checklist: (input.checklist ?? []).map((text) => ({ text, done: false })),
+    location: input.location ?? null,
+    source: input.source ?? 'manual',
+  });
+}
+
+export async function openTasks(s: UserStore) {
+  const rows = await s.list<Task>('tasks', { filters: [{ field: 'done', op: 'eq', value: false }] });
+  return rows.sort((a, b) => (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999') || a.created_at.localeCompare(b.created_at));
+}
+
+// ---- Поручения ----
+
+export async function createErrand(s: UserStore, e: Partial<Errand> & { type: Errand['type']; title: string; status: ErrandStatus }) {
+  return s.insert<Errand>('errands', { ...e, log: [{ at: new Date().toISOString(), text: 'Поручение создано' }, ...(e.log ?? [])] });
+}
+
+export async function updateErrand(s: UserStore, id: string, patch: Partial<Errand>, logText?: string) {
+  const cur = await s.get<Errand>('errands', id);
+  if (!cur) throw new Error('Поручение не найдено');
+  const log = logText ? [...cur.log, { at: new Date().toISOString(), text: logText }] : cur.log;
+  return s.update<Errand>('errands', id, { ...patch, log });
+}

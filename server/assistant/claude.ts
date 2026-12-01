@@ -1,0 +1,92 @@
+// Помощник на Claude: понимает речь, задаёт уточнения, вызывает серверные функции.
+import type Anthropic from '@anthropic-ai/sdk';
+import type { AssistantAction, ChatMessage, Settings } from '../../shared/types.js';
+import { addDays, now, todayISODate, WEEKDAYS_FULL } from '../../shared/time.js';
+import { ask, textOf } from '../ai.js';
+import { config } from '../config.js';
+import { describeEvent, listEvents } from '../domain.js';
+import { dayBounds } from '../../shared/time.js';
+import type { UserStore } from '../store/types.js';
+import { runTool, TOOL_DEFS } from './tools.js';
+
+const SYSTEM = `Ты — личный голосовой помощник пользователя, живущего в Израиле. Общаешься по-русски, коротко и по делу: ответ будет озвучен, поэтому 1–3 предложения, без списков-простыней и без markdown. С израильскими компаниями помощник звонит и говорит на иврите (это делает инструмент call_business).
+
+Время: часовой пояс Asia/Jerusalem, неделя начинается в воскресенье, время в 24-часовом формате. В Израиле выходные — пятница вечер и суббота.
+
+Как работать:
+- Действуй через инструменты: создавай и переноси события, задачи, заметки. Не говори «сделал», пока инструмент не вернул успех.
+- Одно сообщение может содержать несколько дел: разложи их. Конкретное время/встреча → событие (create_event). «Сделать до …» без встречи → задача со сроком. «Нужно позвонить…» в списке дел → задача (а «Позвони в …» как прямое поручение → call_business). Информация без действия → заметка.
+- Расплывчатое время: «утром» 09:00, «днём» 13:00, «вечером» 19:00, если пользователь не уточнил иначе. «В четверг» — ближайший четверг (сегодня, если сегодня четверг и время не прошло). «До пятницы» — срок в конце пятницы.
+- «После работы»: вызови get_shift_end на этот день. Если смены нет — спроси одним коротким вопросом, во сколько он заканчивает, и ничего не создавай, пока не ответит.
+- Если для действия не хватает важного (какой день, какое событие перенести из нескольких похожих) — задай один короткий уточняющий вопрос.
+- Перед переносом найди событие (find_events) и используй его id. При конфликте с другим событием — скажи об этом.
+- Барбер: по умолчанию мастер и услуга из настроек. book_barber сам сверяет слоты с календарём и не создаёт дубль. Другой день, мастера или услугу предлагай только как вариант — записывай после согласия пользователя (или если он заранее разрешил запасной день: передай alt_date).
+- Звонки: если номера нет, сначала найди его через web_research. Задай лимиты (дата, время, цена) в call_business. Если результат требует решения — скажи, что ждёшь ответа в «Поручениях».
+- «Что мне сказали…» — ищи в find_errands и перескажи итог, укажи источник (звонок/сайт) и дату.
+- Если инструмент вернул mode "test" или пометку [Тест] — прямо скажи, что это тестовый режим.
+- Не выдумывай телефоны, цены, наличие и адреса.`;
+
+function contextBlock(settings: Settings, upcoming: string[]) {
+  const n = now();
+  const today = todayISODate(n);
+  const week = Array.from({ length: 8 }, (_, i) => addDays(today, i)).map((d) => `${WEEKDAYS_FULL[new Date(d + 'T12:00:00Z').getUTCDay()]} ${d}`).join('; ');
+  return `[Контекст — не от пользователя]
+Сейчас: ${WEEKDAYS_FULL[n.weekday % 7]}, ${n.toFormat('yyyy-MM-dd HH:mm')} (Asia/Jerusalem).
+Ближайшие дни: ${week}.
+Тебя зовут «${settings.assistant_name}». Пользователя зовут ${settings.owner_name || 'пользователь'}.
+Барбер по умолчанию: ${settings.calmark.master}, услуга «${settings.calmark.service}».
+${settings.call_price_limit ? `Лимит цены по умолчанию для звонков: ${settings.call_price_limit} ₪.\n` : ''}Ближайшие события (7 дней): ${upcoming.length ? upcoming.join('; ') : 'нет'}.`;
+}
+
+export async function runClaude(s: UserStore, text: string, history: ChatMessage[]) {
+  const settings = await s.getSettings();
+  const today = todayISODate();
+  const upcoming = (await listEvents(s, dayBounds(today).from, dayBounds(addDays(today, 7)).to)).slice(0, 25).map(describeEvent);
+
+  const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [];
+  for (const m of history) {
+    const last = messages[messages.length - 1];
+    if (last && last.role === m.role) last.content = `${last.content as string}\n${m.content}`;
+    else messages.push({ role: m.role, content: m.content });
+  }
+  if (messages[0]?.role === 'assistant') messages.shift();
+  if (messages.length && messages[messages.length - 1].role === 'user') messages.pop();
+  messages.push({ role: 'user', content: [{ type: 'text', text: contextBlock(settings, upcoming) }, { type: 'text', text }] });
+
+  const tools = TOOL_DEFS.map((t, i) => (i === TOOL_DEFS.length - 1 ? { ...t, cache_control: { type: 'ephemeral' as const } } : t));
+  const actions: AssistantAction[] = [];
+  let finalText = '';
+
+  for (let i = 0; i < 10; i++) {
+    let res;
+    try {
+      res = await ask({
+      max_tokens: 16000,
+      system: SYSTEM,
+      tools: tools as any,
+      messages,
+      output_config: { effort: config.assistantEffort },
+    } as any);
+    } catch (e: any) {
+      // Если часть действий уже выполнена — нельзя молча повторять их локальным разбором.
+      throw Object.assign(new Error(e.message), { actions });
+    }
+
+    if (res.stop_reason === 'refusal') { finalText = 'Не могу с этим помочь.'; break; }
+    if (res.stop_reason === 'pause_turn') { messages.push({ role: 'assistant', content: res.content as any }); continue; }
+
+    const toolUses = res.content.filter((b): b is Anthropic.Beta.Messages.BetaToolUseBlock => b.type === 'tool_use');
+    finalText = textOf(res) || finalText;
+    if (res.stop_reason !== 'tool_use' || !toolUses.length) break;
+
+    messages.push({ role: 'assistant', content: res.content as any });
+    const results: Anthropic.Beta.Messages.BetaToolResultBlockParam[] = [];
+    for (const tu of toolUses) {
+      const r = await runTool(s, tu.name, tu.input);
+      actions.push(...r.actions);
+      results.push({ type: 'tool_result', tool_use_id: tu.id, content: r.content, is_error: r.isError });
+    }
+    messages.push({ role: 'user', content: results });
+  }
+  return { reply: finalText || 'Готово.', actions };
+}

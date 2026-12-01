@@ -1,0 +1,237 @@
+// Серверные функции, доступные помощнику. Каждая — конкретное действие с данными пользователя.
+import type Anthropic from '@anthropic-ai/sdk';
+import type { AssistantAction, CalendarEvent, Errand, Task } from '../../shared/types.js';
+import { ERRAND_STATUS_LABEL } from '../../shared/types.js';
+import { dayBounds, relativeDay, toLocalDate, toLocalTime } from '../../shared/time.js';
+import { createEvent, createTask, describeEvent, findEvents, freeTime, listEvents, openTasks, shiftEnd, updateEvent } from '../domain.js';
+import { barberAction, requestBarber, startWatch, watchAction } from '../flows/calmark.js';
+import { callAction, requestCall } from '../flows/calls.js';
+import { research } from '../flows/research.js';
+import { alongTheWay, departure } from '../flows/travel.js';
+import type { UserStore } from '../store/types.js';
+
+type Schema = Anthropic.Tool['input_schema'];
+const str = (description: string) => ({ type: 'string', description });
+const date = str('Дата YYYY-MM-DD (Asia/Jerusalem)');
+const time = (d = 'Время HH:mm, 24 ч') => str(d);
+
+export const TOOL_DEFS: { name: string; description: string; input_schema: Schema }[] = [
+  {
+    name: 'get_schedule',
+    description: 'События, рабочие смены и задачи со сроком за период. Используй для вопросов «что у меня…».',
+    input_schema: { type: 'object', properties: { date_from: date, date_to: str('Последний день включительно, YYYY-MM-DD') }, required: ['date_from', 'date_to'] },
+  },
+  {
+    name: 'find_free_time',
+    description: 'Свободные окна в календаре в заданный день и диапазон.',
+    input_schema: { type: 'object', properties: { date, after: time('Не раньше, HH:mm'), before: time('Не позже, HH:mm'), min_minutes: { type: 'integer' } }, required: ['date'] },
+  },
+  {
+    name: 'get_shift_end',
+    description: 'Во сколько заканчивается рабочая смена в этот день (для «после работы»). Возвращает null, если смены нет — тогда спроси пользователя.',
+    input_schema: { type: 'object', properties: { date }, required: ['date'] },
+  },
+  {
+    name: 'create_event',
+    description: 'Создать событие с конкретной датой (и временем, если известно). Рабочая смена — kind="shift".',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: str('Короткое название по-русски'), date, start_time: time(), end_time: time(), duration_min: { type: 'integer' },
+        location: str('Адрес'), reminder_min: { type: 'integer', description: 'За сколько минут напомнить' }, notes: str('Заметки'),
+        kind: { type: 'string', enum: ['event', 'shift', 'appointment'] },
+      },
+      required: ['title', 'date'],
+    },
+  },
+  {
+    name: 'update_event',
+    description: 'Перенести или изменить событие. Если меняется только дата — время сохраняется.',
+    input_schema: {
+      type: 'object',
+      properties: { event_id: str('id события'), title: str('Новое название'), date, start_time: time(), end_time: time(), duration_min: { type: 'integer' }, location: str('Адрес'), reminder_min: { type: 'integer' } },
+      required: ['event_id'],
+    },
+  },
+  { name: 'delete_event', description: 'Удалить событие (только по явной просьбе).', input_schema: { type: 'object', properties: { event_id: str('id события') }, required: ['event_id'] } },
+  { name: 'find_events', description: 'Найти события по словам из названия/адреса (на 90 дней вперёд и неделю назад).', input_schema: { type: 'object', properties: { query: str('Слова для поиска') }, required: ['query'] } },
+  {
+    name: 'create_task',
+    description: 'Задача без конкретного времени встречи: «позвонить», «оплатить до пятницы». Срок — due_date. Чек-лист — пункты.',
+    input_schema: { type: 'object', properties: { title: str('Задача'), due_date: date, due_time: time('Время срока, если названо'), checklist: { type: 'array', items: { type: 'string' } }, location: str('Где сделать (адрес/город)'), notes: str('Детали') }, required: ['title'] },
+  },
+  { name: 'create_note', description: 'Заметка (информация без срока).', input_schema: { type: 'object', properties: { text: str('Текст заметки') }, required: ['text'] } },
+  { name: 'list_tasks', description: 'Открытые задачи и заметки.', input_schema: { type: 'object', properties: {} } },
+  { name: 'complete_task', description: 'Отметить задачу выполненной.', input_schema: { type: 'object', properties: { task_id: str('id задачи') }, required: ['task_id'] } },
+  {
+    name: 'book_barber',
+    description: 'Записаться к барберу через Calmark: ищет слот у мастера в день и диапазон, сверяет с календарём, записывает в пределах условий. Другой день/мастер/услуга — только через alt_date, если пользователь сам разрешил. Повторный запрос на тот же день не создаёт вторую запись.',
+    input_schema: { type: 'object', properties: { date, after: time('Не раньше'), before: time('Закончить до'), master: str('Мастер (по умолчанию из настроек, Gasan)'), service: str('Услуга (по умолчанию мужская стрижка)'), alt_date: str('Запасной день, если пользователь разрешил («если занято — воскресенье»)') }, required: ['date'] },
+  },
+  {
+    name: 'watch_barber',
+    description: '«Поймай окошко»: следить за освобождением времени у барбера в заданный день и диапазон.',
+    input_schema: { type: 'object', properties: { date, after: time('Не раньше'), before: time('Закончить до'), master: str('Мастер') }, required: ['date'] },
+  },
+  {
+    name: 'call_business',
+    description: 'Позвонить в израильскую компанию: помощник говорит на иврите, уточняет информацию или записывает в заданных пределах. Если номера нет — сначала web_research. Результат появится в «Поручениях».',
+    input_schema: {
+      type: 'object',
+      properties: {
+        business: str('Название и филиал'), phone: str('Телефон'), goal: str('Что нужно, по-русски, полностью'),
+        date, after: time('Не раньше'), before: time('Не позже'), max_price: { type: 'number', description: 'Лимит цены, ₪' },
+        details: str('Детали: модель машины, размер, артикул…'), address: str('Адрес компании'),
+      },
+      required: ['business', 'goal'],
+    },
+  },
+  {
+    name: 'web_research',
+    description: 'Проверить на сайтах: наличие в филиале, цену, часы работы, телефон. Возвращает ссылки. Если сайт не показывает наличие по филиалам — предложит звонок.',
+    input_schema: { type: 'object', properties: { question: str('Что узнать, со всеми деталями (модель, размер, район)'), area: str('Город/район') }, required: ['question'] },
+  },
+  { name: 'find_errands', description: 'Поручения и их итоги: что сказали по телефону, что нашли. Для «что мне сказали в сервисе…».', input_schema: { type: 'object', properties: { query: str('Слова для поиска (необязательно)') } } },
+  { name: 'errand_reply', description: 'Ответить по поручению: выбрать один из предложенных вариантов (option_id из find_errands).', input_schema: { type: 'object', properties: { errand_id: str('id поручения'), option_id: str('id варианта') }, required: ['errand_id', 'option_id'] } },
+  { name: 'departure_time', description: 'Когда выезжать на событие с адресом (время в пути + запас на парковку).', input_schema: { type: 'object', properties: { event_id: str('id события') }, required: ['event_id'] } },
+  { name: 'along_the_way', description: 'Какие задачи с адресом можно совместить с поездками дня.', input_schema: { type: 'object', properties: { date }, required: ['date'] } },
+];
+
+const evBrief = (e: CalendarEvent) => ({
+  id: e.id, title: e.title, date: toLocalDate(e.start_at), start: e.all_day ? null : toLocalTime(e.start_at), end: e.all_day ? null : toLocalTime(e.end_at),
+  all_day: e.all_day, location: e.location, kind: e.kind, status: e.status,
+});
+const taskBrief = (t: Task) => ({ id: t.id, kind: t.kind, title: t.title, due: t.due_at ? `${toLocalDate(t.due_at)} ${toLocalTime(t.due_at)}` : null, checklist: t.checklist, location: t.location });
+const errandBrief = (e: Errand) => ({
+  id: e.id, type: e.type, title: e.title, status: ERRAND_STATUS_LABEL[e.status], mode: e.mode, summary: e.summary, question: e.question,
+  options: e.options.map((o) => ({ id: o.id, label: o.label })), sources: e.sources, updated: e.updated_at,
+  transcript: e.type === 'call' ? e.result?.transcript?.slice(-12) : undefined,
+});
+
+export interface ToolResult { content: string; actions: AssistantAction[]; isError?: boolean }
+
+export async function runTool(s: UserStore, name: string, input: any): Promise<ToolResult> {
+  const actions: AssistantAction[] = [];
+  const ok = (data: unknown) => ({ content: JSON.stringify(data), actions });
+  try {
+    switch (name) {
+      case 'get_schedule': {
+        const from = dayBounds(input.date_from).from;
+        const to = dayBounds(input.date_to ?? input.date_from).to;
+        const events = await listEvents(s, from, to);
+        const tasks = (await openTasks(s)).filter((t) => t.due_at && t.due_at < to);
+        return ok({ events: events.map(evBrief), tasks_due: tasks.map(taskBrief) });
+      }
+      case 'find_free_time':
+        return ok({ date: input.date, free: await freeTime(s, input.date, input.after ?? '08:00', input.before ?? '22:00', input.min_minutes ?? 30) });
+      case 'get_shift_end':
+        return ok({ date: input.date, shift_end: await shiftEnd(s, input.date) });
+      case 'create_event': {
+        const { event, conflicts } = await createEvent(s, { ...input, source: 'assistant' });
+        actions.push({ type: 'event_created', id: event.id, label: describeEvent(event) });
+        return ok({ created: evBrief(event), conflicts: conflicts.map(evBrief) });
+      }
+      case 'update_event': {
+        const { event_id, ...patch } = input;
+        const { event, conflicts } = await updateEvent(s, event_id, patch);
+        actions.push({ type: 'event_updated', id: event.id, label: describeEvent(event) });
+        return ok({ updated: evBrief(event), conflicts: conflicts.map(evBrief) });
+      }
+      case 'delete_event': {
+        const ev = await s.get<CalendarEvent>('events', input.event_id);
+        if (!ev) throw new Error('Событие не найдено');
+        await s.remove('events', ev.id);
+        actions.push({ type: 'event_deleted', id: ev.id, label: describeEvent(ev) });
+        return ok({ deleted: evBrief(ev) });
+      }
+      case 'find_events':
+        return ok({ events: (await findEvents(s, input.query)).slice(0, 10).map(evBrief) });
+      case 'create_task': {
+        const t = await createTask(s, { ...input, source: 'assistant' });
+        actions.push({ type: 'task_created', id: t.id, label: t.title + (t.due_at ? ` — до ${relativeDay(toLocalDate(t.due_at))}` : '') });
+        return ok({ created: taskBrief(t) });
+      }
+      case 'create_note': {
+        const t = await createTask(s, { title: input.text, kind: 'note', source: 'assistant' });
+        actions.push({ type: 'note_created', id: t.id, label: t.title });
+        return ok({ created: taskBrief(t) });
+      }
+      case 'list_tasks':
+        return ok({ tasks: (await openTasks(s)).map(taskBrief) });
+      case 'complete_task': {
+        const t = await s.update<Task>('tasks', input.task_id, { done: true });
+        actions.push({ type: 'task_updated', id: t.id, label: `Выполнено: ${t.title}` });
+        return ok({ done: taskBrief(t) });
+      }
+      case 'book_barber': {
+        const r = await requestBarber(s, input);
+        if (r.errand) actions.push({ type: 'errand_created', id: r.errand.id, label: r.errand.title });
+        if ('event' in r && r.event && r.status === 'booked') actions.push({ type: 'event_created', id: r.event.id, label: describeEvent(r.event) });
+        return ok({ status: r.status, message: r.message, errand: r.errand ? errandBrief(r.errand) : null });
+      }
+      case 'watch_barber': {
+        const e = await startWatch(s, input);
+        actions.push({ type: 'errand_created', id: e.id, label: e.title });
+        return ok({ errand: errandBrief(e) });
+      }
+      case 'call_business': {
+        const r = await requestCall(s, input);
+        actions.push({ type: 'errand_created', id: r.errand.id, label: r.errand.title });
+        if (r.errand.event_id) actions.push({ type: 'event_created', id: r.errand.event_id, label: 'Встреча по итогам звонка' });
+        return ok({ message: r.message, errand: errandBrief(r.errand) });
+      }
+      case 'web_research': {
+        const r = await research(s, input);
+        actions.push({ type: 'errand_created', id: r.errand.id, label: r.errand.title });
+        return ok({ answer: r.message, sources: r.errand.sources, suggested_calls: r.callHints, errand_id: r.errand.id });
+      }
+      case 'find_errands': {
+        const all = await s.list<Errand>('errands', { order: { field: 'updated_at', asc: false }, limit: 40 });
+        const q = (input.query ?? '').toLowerCase().split(/\s+/).filter((w: string) => w.length > 2).map((w: string) => w.slice(0, -1));
+        const hits = q.length ? all.filter((e) => q.some((w: string) => JSON.stringify([e.title, e.summary, e.params, e.result?.outcome]).toLowerCase().includes(w))) : all;
+        return ok({ errands: hits.slice(0, 8).map(errandBrief) });
+      }
+      case 'errand_reply': {
+        const e = await s.get<Errand>('errands', input.errand_id);
+        if (!e) throw new Error('Поручение не найдено');
+        const r = await errandAction(s, e, input.option_id);
+        actions.push({ type: 'errand_updated', id: r.errand.id, label: r.errand.title });
+        return ok({ message: r.message, errand: errandBrief(r.errand) });
+      }
+      case 'departure_time': {
+        const ev = await s.get<CalendarEvent>('events', input.event_id);
+        if (!ev) throw new Error('Событие не найдено');
+        const t = await departure(s, ev);
+        return ok(t ? { ...t, depart_local: toLocalTime(t.depart_at), computed_local: toLocalTime(t.computed_at) } : { error: 'Нет адреса события или домашнего адреса в настройках' });
+      }
+      case 'along_the_way': {
+        const r = await alongTheWay(s, input.date);
+        return ok({ suggestions: r.suggestions.map((x) => ({ task: x.task.title, event: x.event.title, reason: x.reason })), note: r.note });
+      }
+      default:
+        return { content: `Неизвестный инструмент ${name}`, actions, isError: true };
+    }
+  } catch (e: any) {
+    return { content: `Ошибка: ${e.message}`, actions, isError: true };
+  }
+}
+
+export async function errandAction(s: UserStore, e: Errand, optionId: string): Promise<{ errand: Errand; message: string }> {
+  if (e.type === 'calmark_booking') return barberAction(s, e, optionId);
+  if (e.type === 'calmark_watch') return watchAction(s, e, optionId);
+  if (e.type === 'call') {
+    const r = await callAction(s, e, optionId);
+    return { errand: r.errand, message: r.message };
+  }
+  if (e.type === 'research' && optionId.startsWith('call:')) {
+    const h = e.options.find((o) => o.id === optionId)!.payload;
+    const r = await requestCall(s, { business: h.business, phone: h.phone, goal: h.question });
+    return { errand: r.errand, message: r.message };
+  }
+  if (optionId === 'cancel') {
+    const u = await s.update<Errand>('errands', e.id, { status: 'cancelled', options: [], question: null });
+    return { errand: u, message: 'Отменено.' };
+  }
+  throw new Error('Неизвестное действие');
+}
+

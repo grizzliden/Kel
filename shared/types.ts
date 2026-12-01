@@ -1,0 +1,164 @@
+// Общие типы для клиента и сервера.
+
+export type EventKind = 'event' | 'shift' | 'appointment';
+export type EventStatus = 'confirmed' | 'pending' | 'cancelled';
+export type Source = 'manual' | 'assistant' | 'calmark' | 'call' | 'screenshot';
+
+export interface CalendarEvent {
+  id: string;
+  user_id: string;
+  title: string;
+  start_at: string; // ISO UTC
+  end_at: string; // ISO UTC
+  all_day: boolean;
+  location: string | null;
+  kind: EventKind;
+  status: EventStatus;
+  reminder_min: number | null;
+  notes: string | null;
+  source: Source;
+  errand_id: string | null;
+  attachment_ids: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChecklistItem { text: string; done: boolean }
+
+export interface Task {
+  id: string;
+  user_id: string;
+  kind: 'task' | 'note';
+  title: string;
+  notes: string | null;
+  due_at: string | null; // ISO UTC — срок (конец дня, если время не указано)
+  done: boolean;
+  checklist: ChecklistItem[];
+  location: string | null;
+  source: Source;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ErrandType = 'calmark_booking' | 'calmark_watch' | 'call' | 'research' | 'generic';
+
+export type ErrandStatus =
+  | 'working' // Помощник работает
+  | 'searching' // Ищу время
+  | 'needs_confirmation' // Нужно подтверждение от меня
+  | 'needs_user_action' // Нужен мой шаг на стороне сервиса (вход, SMS, оплата)
+  | 'submitted' // Запись отправлена, ждём подтверждения
+  | 'slot_found' // Освободилось окно (ещё НЕ запись)
+  | 'confirmed' // Запись подтверждена
+  | 'done' // Выполнено (информация получена)
+  | 'no_answer' // Не дозвонился
+  | 'failed'
+  | 'cancelled';
+
+export interface ErrandLogEntry { at: string; text: string }
+export interface SourceRef { url?: string; title: string; note?: string; kind: 'web' | 'phone' | 'calmark' | 'screenshot' }
+
+export interface Errand {
+  id: string;
+  user_id: string;
+  type: ErrandType;
+  title: string;
+  status: ErrandStatus;
+  mode: 'live' | 'test';
+  params: Record<string, any>;
+  result: Record<string, any>;
+  summary: string | null;
+  sources: SourceRef[];
+  event_id: string | null;
+  question: string | null; // что нужно от меня
+  options: ErrandOption[]; // варианты для выбора
+  handoff_url: string | null; // где продолжить на стороне сервиса
+  next_check_at: string | null;
+  follow_up_at: string | null;
+  log: ErrandLogEntry[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ErrandOption { id: string; label: string; payload: Record<string, any> }
+
+export interface Settings {
+  assistant_name: string;
+  owner_name: string;
+  speak_replies: boolean;
+  home_address: string;
+  work_address: string;
+  parking_buffer_min: number;
+  default_event_min: number;
+  calmark: { url: string; master: string; service: string };
+  call_price_limit: number | null;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  assistant_name: 'Помощник',
+  owner_name: 'Денис',
+  speak_replies: true,
+  home_address: '',
+  work_address: '',
+  parking_buffer_min: 10,
+  default_event_min: 60,
+  calmark: { url: 'https://calmark.io/p/sXfrs', master: 'Gasan', service: 'תספורת גבר' },
+  call_price_limit: null,
+};
+
+export interface ChatMessage {
+  id: string;
+  user_id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  meta: Record<string, any>;
+  created_at: string;
+}
+
+export interface Attachment {
+  id: string;
+  user_id: string;
+  event_id: string | null;
+  mime: string;
+  data_base64: string;
+  extracted: Record<string, any> | null;
+  created_at: string;
+}
+
+export type IntegrationMode = 'live' | 'test' | 'off';
+export interface IntegrationStatus {
+  key: string;
+  label: string;
+  mode: IntegrationMode;
+  note: string;
+}
+
+export interface AssistantAction {
+  type: 'event_created' | 'event_updated' | 'event_deleted' | 'task_created' | 'note_created' | 'task_updated' | 'errand_created' | 'errand_updated';
+  id: string;
+  label: string;
+}
+
+export interface AssistantReply {
+  reply: string;
+  actions: AssistantAction[];
+  engine: 'claude' | 'local';
+  pending?: boolean; // ждём уточнения
+}
+
+export const ERRAND_STATUS_LABEL: Record<ErrandStatus, string> = {
+  working: 'В работе',
+  searching: 'Ищу время',
+  needs_confirmation: 'Нужно подтверждение',
+  needs_user_action: 'Нужен ваш шаг',
+  submitted: 'Отправлено, ждём подтверждения',
+  slot_found: 'Освободилось окно',
+  confirmed: 'Запись подтверждена',
+  done: 'Готово',
+  no_answer: 'Не дозвонился',
+  failed: 'Не получилось',
+  cancelled: 'Отменено',
+};
+
+export const ATTENTION_STATUSES: ErrandStatus[] = ['needs_confirmation', 'needs_user_action', 'slot_found'];
+export const ACTIVE_STATUSES: ErrandStatus[] = ['working', 'searching', 'submitted', ...ATTENTION_STATUSES];
