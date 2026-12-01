@@ -72,7 +72,7 @@ export async function runClaude(s: UserStore, text: string, history: ChatMessage
     } as any);
     } catch (e: any) {
       // Если часть действий уже выполнена — нельзя молча повторять их локальным разбором.
-      throw Object.assign(new Error(e.message), { actions });
+      throw Object.assign(new Error(e.message), { actions, status: e.status });
     }
 
     if (res.stop_reason === 'refusal') { finalText = 'Не могу с этим помочь.'; break; }

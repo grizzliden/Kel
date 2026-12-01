@@ -16,8 +16,9 @@ export async function recentHistory(s: UserStore, limit = 16): Promise<ChatMessa
 
 /** Причина ошибки Claude — коротко и по-русски, без секретов. */
 export function explainAiError(e: any): string {
-  const status = e?.status ?? e?.cause?.status;
-  const msg = String(e?.error?.error?.message ?? e?.message ?? '').slice(0, 160);
+  const status = e?.status ?? e?.cause?.status ?? Number(String(e?.message ?? '').match(/^(\d{3})\b/)?.[1] ?? 0);
+  const raw = String(e?.message ?? '');
+  const msg = String(e?.error?.error?.message ?? raw.match(/"message":"([^"]+)"/)?.[1] ?? raw).slice(0, 160);
   if (status === 401) return 'ключ ANTHROPIC_API_KEY не принят — проверьте, что он начинается на sk-ant- и скопирован целиком';
   if (status === 403) return 'у ключа нет доступа к API';
   if (/credit balance|billing|purchase credits/i.test(msg)) return 'на счёте Anthropic нет средств — пополните Billing в console.anthropic.com';

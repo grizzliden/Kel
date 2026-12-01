@@ -66,3 +66,23 @@ describe('календарь', () => {
     ]);
   });
 });
+
+describe('«часа» после числа', () => {
+  it('в два часа дня', () => {
+    const tm = findTime('Забрать машину в два часа дня завтра');
+    expect(tm.time).toBe('14:00');
+    expect(cleanTitle('Забрать машину в два часа дня завтра', ['завтра', ...tm.match])).toBe('Забрать машину');
+  });
+  it('в 9 часов утра, после пяти часов вечера', () => {
+    expect(findTime('в 9 часов утра').time).toBe('09:00');
+    expect(findTime('после пяти часов вечера').after).toBe('17:00');
+  });
+});
+
+import { explainAiError } from '../server/assistant/index.js';
+describe('понятные ошибки ИИ', () => {
+  it('401 из текста ошибки', () => {
+    const e = new Error('401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}');
+    expect(explainAiError(e)).toMatch(/ключ ANTHROPIC_API_KEY не принят/);
+  });
+});
