@@ -153,7 +153,7 @@ export async function findSlots(opts: { url: string; date: string; master: Calma
   }
   return {
     kind: 'handoff', url: opts.url,
-    reason: 'У Calmark нет открытого API — свободные часы видны только на их странице',
+    reason: 'Свободное время у барбера видно только на странице Calmark — время выберите там',
     steps: handoffSteps(cat, opts.service, opts.master, opts.date),
   };
 }
@@ -166,7 +166,7 @@ export async function book(opts: { url: string; date: string; time: string; mast
   // Финальный шаг бронирования не автоматизирован: подтверждение, вход и SMS — на стороне Calmark.
   return {
     kind: 'handoff', url: opts.url,
-    reason: 'Финальное подтверждение делается на Calmark (там же вход и SMS-код)',
+    reason: 'Запись подтверждается на странице Calmark (там же может понадобиться SMS-код)',
     steps: handoffSteps(cat, opts.service, opts.master, opts.date, opts.time),
   };
 }
