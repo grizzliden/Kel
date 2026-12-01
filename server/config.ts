@@ -16,8 +16,20 @@ export const config = {
   get useSupabase() { return !!(this.supabaseUrl && this.supabaseAnonKey); },
   // ИИ
   get anthropicKey() { return env('ANTHROPIC_API_KEY'); },
-  get assistantModel() { return env('ASSISTANT_MODEL') || 'claude-opus-5-5'; },
-  get assistantEffort() { return (env('ASSISTANT_EFFORT') || 'medium') as 'low' | 'medium' | 'high'; },
+  /** 'auto' — модель по сложности задачи; иначе фиксированная модель для всего. */
+  get assistantModel() { return env('ASSISTANT_MODEL') || 'auto'; },
+  get assistantEffort() { return (env('ASSISTANT_EFFORT') || '') as '' | 'low' | 'medium' | 'high'; },
+  modelFor(tier: 'easy' | 'medium' | 'hard'): string {
+    if (this.assistantModel !== 'auto') return this.assistantModel;
+    return {
+      easy: env('ASSISTANT_MODEL_EASY') || 'claude-haiku-5-5',
+      medium: env('ASSISTANT_MODEL_MEDIUM') || 'claude-sonnet-5-5',
+      hard: env('ASSISTANT_MODEL_HARD') || 'claude-opus-5-5',
+    }[tier];
+  },
+  effortFor(tier: 'easy' | 'medium' | 'hard'): 'low' | 'medium' | 'high' {
+    return this.assistantEffort || ({ easy: 'low', medium: 'low', hard: 'medium' } as const)[tier];
+  },
   // Распознавание речи
   get openaiKey() { return env('OPENAI_API_KEY'); },
   get sttModel() { return env('STT_MODEL') || 'gpt-4o-transcribe'; },
@@ -49,7 +61,11 @@ export function integrations(): IntegrationStatus[] {
     {
       key: 'assistant', label: 'Понимание команд',
       mode: c.anthropicKey ? 'live' : 'test',
-      note: c.anthropicKey ? `Claude (${c.assistantModel})` : 'Локальный разбор по правилам — без ИИ, понимает простые фразы',
+      note: !c.anthropicKey
+        ? 'Локальный разбор по правилам — без ИИ, понимает простые фразы'
+        : c.assistantModel === 'auto'
+          ? `Claude, авто по сложности: ${c.modelFor('easy')} / ${c.modelFor('medium')} / ${c.modelFor('hard')}`
+          : `Claude (${c.assistantModel})`,
     },
     {
       key: 'stt', label: 'Распознавание речи',

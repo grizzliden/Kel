@@ -19,7 +19,7 @@ export type BetaParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming
 const supportsFallbacks = (model: string) => /^claude-(opus-5|sonnet-5-5|fable)/.test(model);
 
 export async function ask(params: Omit<BetaParams, 'model'> & { model?: string }) {
-  const model = params.model ?? config.assistantModel;
+  const model = params.model ?? config.modelFor('hard');
   const extra = supportsFallbacks(model)
     ? { betas: ['server-side-fallback-2026-07-01', ...(params.betas ?? [])], fallbacks: 'default' }
     : params.betas?.length ? { betas: params.betas } : {};
@@ -32,8 +32,9 @@ export function textOf(msg: Anthropic.Beta.Messages.BetaMessage): string {
 }
 
 /** Ответ строго по JSON-схеме (structured outputs). */
-export async function askJSON<T>(opts: { system: string; content: Anthropic.Beta.Messages.BetaContentBlockParam[] | string; schema: Record<string, any>; maxTokens?: number }): Promise<T> {
+export async function askJSON<T>(opts: { system: string; content: Anthropic.Beta.Messages.BetaContentBlockParam[] | string; schema: Record<string, any>; maxTokens?: number; model?: string }): Promise<T> {
   const res = await ask({
+    model: opts.model,
     max_tokens: opts.maxTokens ?? 4000,
     system: opts.system,
     output_config: { effort: 'low', format: { type: 'json_schema', schema: opts.schema } },

@@ -38,6 +38,7 @@ node tests/e2e.mjs http://localhost:8790 ./shots
 - **Сервер:** Hono. Один и тот же `app` работает локально (`server/index.ts`) и как Vercel Function (`api/index.ts`).
 - **Данные:** Supabase Postgres + Auth с RLS (`supabase/migrations/0001_init.sql`). Для разработки — локальный JSON-файл.
 - **Помощник:** Claude (Messages API, ручной цикл инструментов). Помощник вызывает серверные функции из `server/assistant/tools.ts`: события, задачи, Calmark, звонки, поиск. Без ключа работает локальный разбор по правилам (`server/assistant/local.ts`), в интерфейсе он помечен как тестовый.
+- **Выбор модели:** при `ASSISTANT_MODEL=auto` (по умолчанию) `server/assistant/router.ts` по правилам относит команду к простой (Haiku), средней (Sonnet) или сложной (Opus: звонки, поиск, Calmark, длинные поручения). Ответ на уточнение идёт той же моделью; если дешёвая модель упала до действий — повтор на Opus. В чате под ответом видно, какая модель ответила.
 
 ## Интеграции и режимы
 

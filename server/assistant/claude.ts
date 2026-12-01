@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { describeEvent, listEvents } from '../domain.js';
 import { dayBounds } from '../../shared/time.js';
 import type { UserStore } from '../store/types.js';
+import type { Tier } from './router.js';
 import { runTool, TOOL_DEFS } from './tools.js';
 
 const SYSTEM = `Ты — личный голосовой помощник пользователя, живущего в Израиле. Общаешься по-русски, коротко и по делу: ответ будет озвучен, поэтому 1–3 предложения, без списков-простыней и без markdown. С израильскими компаниями помощник звонит и говорит на иврите (это делает инструмент call_business).
@@ -38,7 +39,8 @@ function contextBlock(settings: Settings, upcoming: string[]) {
 ${settings.call_price_limit ? `Лимит цены по умолчанию для звонков: ${settings.call_price_limit} ₪.\n` : ''}Ближайшие события (7 дней): ${upcoming.length ? upcoming.join('; ') : 'нет'}.`;
 }
 
-export async function runClaude(s: UserStore, text: string, history: ChatMessage[]) {
+export async function runClaude(s: UserStore, text: string, history: ChatMessage[], tier: Tier = 'hard') {
+  const model = config.modelFor(tier);
   const settings = await s.getSettings();
   const today = todayISODate();
   const upcoming = (await listEvents(s, dayBounds(today).from, dayBounds(addDays(today, 7)).to)).slice(0, 25).map(describeEvent);
@@ -65,7 +67,8 @@ export async function runClaude(s: UserStore, text: string, history: ChatMessage
       system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
       tools: tools as any,
       messages,
-      output_config: { effort: config.assistantEffort },
+      model,
+      output_config: { effort: config.effortFor(tier) },
     } as any);
     } catch (e: any) {
       // Если часть действий уже выполнена — нельзя молча повторять их локальным разбором.
@@ -88,5 +91,5 @@ export async function runClaude(s: UserStore, text: string, history: ChatMessage
     }
     messages.push({ role: 'user', content: results });
   }
-  return { reply: finalText || 'Готово.', actions };
+  return { reply: finalText || 'Готово.', actions, model };
 }

@@ -6,7 +6,9 @@ import { imageToBase64, speak, startBrowserRecognition, startServerRecording, ta
 import { IconImage, IconMic, IconSend, IconStop } from './Icons';
 import { Sheet } from './Sheet';
 
-interface Msg { role: 'user' | 'assistant'; content: string; actions?: AssistantReply['actions']; engine?: string }
+interface Msg { role: 'user' | 'assistant'; content: string; actions?: AssistantReply['actions']; engine?: string; model?: string }
+
+const modelLabel = (m?: string) => (m ? (/haiku/.test(m) ? 'Haiku' : /sonnet/.test(m) ? 'Sonnet' : /opus/.test(m) ? 'Opus' : /fable/.test(m) ? 'Fable' : m) : '');
 
 export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; startVoice: boolean }) {
   const { cfg, settings, refresh, toast, goto } = useApp();
@@ -25,7 +27,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
 
   useEffect(() => {
     api<{ messages: ChatMessage[] }>('/assistant/history')
-      .then((r) => setMsgs(r.messages.map((m) => ({ role: m.role, content: m.content, actions: m.meta?.actions, engine: m.meta?.engine }))))
+      .then((r) => setMsgs(r.messages.map((m) => ({ role: m.role, content: m.content, actions: m.meta?.actions, engine: m.meta?.engine, model: m.meta?.model }))))
       .catch(() => {});
     if (startVoice && mode !== 'none') {
       if (preRef.current === undefined) preRef.current = takePreStarted();
@@ -55,7 +57,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
     setText(''); setPartial(''); setBusy(true);
     try {
       const r = await post<AssistantReply>('/assistant', { text: clean });
-      setMsgs((m) => [...m, { role: 'assistant', content: r.reply, actions: r.actions, engine: r.engine }]);
+      setMsgs((m) => [...m, { role: 'assistant', content: r.reply, actions: r.actions, engine: r.engine, model: r.model }]);
       if (fromVoice && settings.speak_replies) speak(r.reply);
       if (r.actions.length) refresh();
     } catch (e: any) {
@@ -137,6 +139,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
         {msgs.map((m, i) => (
           <div key={i} className={`msg ${m.role}`}>
             {m.content}
+            {m.model && <div className="sub" style={{ fontSize: 11, marginTop: 4 }}>{modelLabel(m.model)}</div>}
             {!!m.actions?.length && (
               <div className="acts">
                 {m.actions.map((a, j) => (

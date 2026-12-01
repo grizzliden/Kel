@@ -38,5 +38,6 @@ export async function extractFromImage(base64: string, mime: string): Promise<Ex
       { type: 'text', text: 'Что здесь за запись/срок/сумма?' },
     ],
     schema: SCHEMA,
+    model: config.modelFor('medium'),
   });
 }

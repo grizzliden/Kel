@@ -143,6 +143,7 @@ export interface AssistantReply {
   reply: string;
   actions: AssistantAction[];
   engine: 'claude' | 'local';
+  model?: string; // какой моделью ответил Claude
   pending?: boolean; // ждём уточнения
 }
 

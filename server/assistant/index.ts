@@ -3,6 +3,7 @@ import type { AssistantReply, ChatMessage } from '../../shared/types.js';
 import { config } from '../config.js';
 import type { UserStore } from '../store/types.js';
 import { runClaude } from './claude.js';
+import { classify } from './router.js';
 import { runLocal } from './local.js';
 
 const HISTORY_WINDOW_MS = 6 * 3600 * 1000; // контекст разговора — последние 6 часов
@@ -21,9 +22,20 @@ export async function handleMessage(s: UserStore, text: string): Promise<Assista
 
   let out: AssistantReply;
   if (config.anthropicKey) {
+    const tier = classify(clean, history);
     try {
-      const r = await runClaude(s, clean, history);
-      out = { ...r, engine: 'claude' };
+      let r;
+      try {
+        r = await runClaude(s, clean, history, tier);
+      } catch (e: any) {
+        // Дешёвая модель упала до каких-либо действий — повторяем на самой сильной
+        if (tier === 'hard' || e.actions?.length) throw e;
+        console.error(`Claude (${tier}) error, escalating:`, e.message);
+        r = await runClaude(s, clean, history, 'hard');
+      }
+      out = { reply: r.reply, actions: r.actions, engine: 'claude', model: r.model };
+      await s.insert('messages', { role: 'assistant', content: out.reply, meta: { engine: 'claude', actions: out.actions, tier, model: r.model } });
+      return out;
     } catch (e: any) {
       console.error('Claude error:', e.message);
       if (e.actions?.length) {
