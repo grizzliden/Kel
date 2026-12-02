@@ -7,7 +7,11 @@ import { TABLE_DEFAULTS, type Query, type StoreFactory, type Table, type UserSto
 interface Cfg { url: string; anonKey: string; serviceKey?: string }
 
 function applyQuery(qb: any, q: Query) {
-  for (const f of q.filters ?? []) qb = qb[f.op](f.field, f.value);
+  for (const f of q.filters ?? []) {
+    if (f.op === 'isnull') qb = qb.is(f.field, null);
+    else if (f.op === 'notnull') qb = qb.not(f.field, 'is', null);
+    else qb = qb[f.op](f.field, f.value);
+  }
   if (q.order) qb = qb.order(q.order.field, { ascending: q.order.asc ?? true });
   if (q.limit) qb = qb.limit(q.limit);
   return qb;
@@ -75,7 +79,7 @@ export function createSupabaseStore(cfg: Cfg): StoreFactory {
       const now = Date.parse(nowISO);
       const { data, error } = await needService()
         .from('events')
-        .select('id,user_id,start_at,reminder_min')
+        .select('*')
         .is('reminded_at', null)
         .not('reminder_min', 'is', null)
         .eq('all_day', false)
@@ -83,7 +87,13 @@ export function createSupabaseStore(cfg: Cfg): StoreFactory {
         .gt('start_at', new Date(now - 15 * 60000).toISOString())
         .lte('start_at', new Date(now + 8 * 86400000).toISOString());
       if (error) throw new Error(error.message);
-      return (data ?? []).filter((e: any) => Date.parse(e.start_at) - e.reminder_min * 60000 <= now).map((e: any) => ({ user_id: e.user_id, id: e.id }));
+      return (data ?? []).filter((e: any) => !e.recurrence && Date.parse(e.start_at) - e.reminder_min * 60000 <= now).map((e: any) => ({ user_id: e.user_id, id: e.id }));
+    },
+    async recurringWithReminders() {
+      const { data, error } = await needService().from('events').select('*')
+        .not('recurrence', 'is', null).not('reminder_min', 'is', null).eq('all_day', false).neq('status', 'cancelled');
+      if (error) return []; // миграция 0004 ещё не применена
+      return data ?? [];
     },
     async getSecret(key) {
       const { data, error } = await needService().from('app_secrets').select('value').eq('key', key).maybeSingle();

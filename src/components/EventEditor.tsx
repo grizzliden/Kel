@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CalendarEvent } from '../../shared/types';
+import { describeRecurrence, type Recurrence } from '../../shared/recurrence';
+import { dowSun } from '../../shared/time';
 import { todayISODate, toLocalDate, toLocalTime } from '../../shared/time';
 import { useApp } from '../App';
 import { api, del, patch, post } from '../lib/api';
@@ -22,6 +24,11 @@ export function EventEditor({ initial, onClose }: { initial: Partial<CalendarEve
   const [reminder, setReminder] = useState<number | null>(initial.reminder_min === undefined ? 30 : initial.reminder_min);
   const [kind, setKind] = useState<CalendarEvent['kind']>(initial.kind ?? 'event');
   const [notes, setNotes] = useState(initial.notes ?? '');
+  const [repeat, setRepeat] = useState<string>(recToKey(initial.recurrence));
+  const [until, setUntil] = useState(initial.recurrence?.until ?? '');
+  customRec = initial.recurrence ?? null;
+  const isOccurrence = !!initial.series_id;
+  const isSeries = !!initial.recurrence;
   const [busy, setBusy] = useState(false);
   const [travel, setTravel] = useState<any>(null);
   const [images, setImages] = useState<{ id: string; src: string }[]>([]);
@@ -36,19 +43,33 @@ export function EventEditor({ initial, onClose }: { initial: Partial<CalendarEve
   async function save() {
     if (!title.trim()) return toast('Введите название');
     setBusy(true);
-    const body = {
+    const recurrence = keyToRec(repeat, date, until || null);
+    const body: Record<string, any> = {
       title: title.trim(), date, start_time: allDay ? null : start, end_time: allDay ? null : end,
       location: location.trim() || null, reminder_min: reminder, kind, notes: notes.trim() || null,
     };
+    let scope = 'one';
+    if (isOccurrence) {
+      scope = confirm('Изменить все повторы?\n\nОК — все повторы\nОтмена — только этот день') ? 'all' : 'one';
+      if (scope === 'all') body.recurrence = recurrence;
+    } else if (isNew || repeat !== recToKey(initial.recurrence) || (until || '') !== (initial.recurrence?.until ?? '')) {
+      body.recurrence = recurrence;
+    }
     try {
-      const r = isNew ? await post('/events', body) : await patch(`/events/${initial.id}`, body);
+      const r = isNew ? await post('/events', body) : await patch(`/events/${initial.id}?scope=${scope}`, body);
       if (r.conflicts?.length) toast(`Пересекается с «${r.conflicts[0].title}»`);
       refresh(); onClose();
     } catch (e: any) { toast(e.message); } finally { setBusy(false); }
   }
   async function remove() {
-    if (!initial.id || !confirm('Удалить событие?')) return;
-    await del(`/events/${initial.id}`);
+    if (!initial.id) return;
+    let scope = 'one';
+    if (isOccurrence) {
+      const ans = prompt('Удалить повторяющееся событие:\n1 — только этот день\n2 — все повторы', '1');
+      if (ans === null) return;
+      scope = ans.trim() === '2' ? 'all' : 'one';
+    } else if (!confirm('Удалить событие?')) return;
+    await del(`/events/${initial.id}?scope=${scope}`);
     refresh(); onClose();
   }
   async function attach(f?: File) {
@@ -79,6 +100,22 @@ export function EventEditor({ initial, onClose }: { initial: Partial<CalendarEve
             if (dur > 0) { const x = h * 60 + m + dur; setEnd(`${String(Math.floor(x / 60) % 24).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`); }
           }} /></label>
           <label className="field"><span>Конец</span><input type="time" step={300} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+        </div>
+      )}
+      {(
+        <div className="grid2">
+          <label className="field"><span>Повтор{isOccurrence ? ' (для всей серии)' : ''}</span>
+            <select value={repeat} onChange={(e) => setRepeat(e.target.value)}>
+              <option value="">Не повторять</option>
+              <option value="daily">Каждый день</option>
+              <option value="weekly">Каждую неделю ({['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'][dowSun(date)]})</option>
+              <option value="weekly2">Каждые 2 недели</option>
+              <option value="monthly">Каждый месяц ({Number(date.slice(8))}-го)</option>
+              <option value="yearly">Каждый год</option>
+              {repeat === 'custom' && <option value="custom">{initial.recurrence ? describeRecurrence(initial.recurrence, initial.start_at) : 'Свой'}</option>}
+            </select>
+          </label>
+          {repeat && <label className="field"><span>До (необязательно)</span><input type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>}
         </div>
       )}
       <label className="field"><span>Адрес</span><input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Улица, город" /></label>
@@ -113,4 +150,22 @@ export function EventEditor({ initial, onClose }: { initial: Partial<CalendarEve
       </div>
     </Sheet>
   );
+}
+
+/** Повтор ↔ значение в списке. Сложные повторы (несколько дней недели) показываются как «custom». */
+function recToKey(r?: Recurrence | null): string {
+  if (!r) return '';
+  const i = r.interval ?? 1;
+  if (r.freq === 'weekly' && (r.byweekday?.length ?? 0) > 1) return 'custom';
+  if (r.freq === 'weekly') return i === 2 ? 'weekly2' : i === 1 ? 'weekly' : 'custom';
+  return i === 1 ? r.freq : 'custom';
+}
+
+let customRec: Recurrence | null = null;
+function keyToRec(key: string, date: string, until: string | null): Recurrence | null {
+  if (!key) return null;
+  if (key === 'custom') return customRec ? { ...customRec, until } : null;
+  if (key === 'weekly2') return { freq: 'weekly', interval: 2, byweekday: [dowSun(date)], until };
+  if (key === 'weekly') return { freq: 'weekly', byweekday: [dowSun(date)], until };
+  return { freq: key as Recurrence['freq'], until };
 }

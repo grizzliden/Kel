@@ -1,3 +1,6 @@
+import type { Recurrence } from './recurrence.js';
+export type { Recurrence } from './recurrence.js';
+
 // Общие типы для клиента и сервера.
 
 export type EventKind = 'event' | 'shift' | 'appointment';
@@ -19,6 +22,10 @@ export interface CalendarEvent {
   source: Source;
   errand_id: string | null;
   attachment_ids: string[];
+  recurrence?: Recurrence | null; // повтор серии
+  exdates?: string[]; // пропущенные даты повтора (YYYY-MM-DD)
+  series_id?: string; // для отдельного повтора: id серии
+  occurrence_date?: string; // для отдельного повтора: его дата
   created_at: string;
   updated_at: string;
 }
@@ -36,6 +43,7 @@ export interface Task {
   checklist: ChecklistItem[];
   location: string | null;
   source: Source;
+  recurrence?: Recurrence | null;
   created_at: string;
   updated_at: string;
 }

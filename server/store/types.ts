@@ -2,7 +2,7 @@ import type { Settings } from '../../shared/types.js';
 
 export type Table = 'events' | 'tasks' | 'errands' | 'messages' | 'attachments' | 'push_subs';
 
-export type Op = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'in';
+export type Op = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'in' | 'isnull' | 'notnull';
 export interface Filter { field: string; op: Op; value: any }
 export interface Query {
   filters?: Filter[];
@@ -32,6 +32,8 @@ export interface StoreFactory {
   dueErrands(nowISO: string): Promise<{ user_id: string; id: string }[]>;
   /** События, по которым пора отправить напоминание (для всех пользователей). */
   dueReminders(nowISO: string): Promise<{ user_id: string; id: string }[]>;
+  /** Все серии повторов с напоминанием (для всех пользователей). До миграции 0004 — пусто. */
+  recurringWithReminders(): Promise<any[]>;
   /** Служебные секреты сервера (VAPID). */
   getSecret(key: string): Promise<string | null>;
   /** Сохранить секрет, если его ещё нет; возвращает итоговое значение. */
@@ -59,5 +61,7 @@ export function matches(row: Record<string, any>, f: Filter): boolean {
     case 'lt': return v != null && v < f.value;
     case 'lte': return v != null && v <= f.value;
     case 'in': return (f.value as any[]).includes(v);
+    case 'isnull': return v == null;
+    case 'notnull': return v != null;
   }
 }

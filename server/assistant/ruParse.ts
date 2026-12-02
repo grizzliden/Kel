@@ -137,3 +137,44 @@ export function splitItems(text: string): string[] {
     .map((s) => s.trim())
     .filter((s) => s.length > 2);
 }
+
+// ---- Повторы: «каждый вторник», «по вторникам и четвергам», «каждый месяц 10-го», «раз в год» ----
+import type { Recurrence } from '../../shared/recurrence.js';
+
+const WD_PLURAL: [RegExp, number][] = [
+  [/воскресень/, 0], [/понедельник/, 1], [/вторник/, 2], [/сред/, 3], [/четверг/, 4], [/пятниц/, 5], [/суббот/, 6],
+];
+
+export interface RecurrenceHit { rec: Recurrence; date?: string; match: string[] }
+
+export function findRecurrence(text: string, today: string): RecurrenceHit | null {
+  const t = norm(text);
+  let m: RegExpMatchArray | null;
+  if ((m = t.match(/кажд\S*\s+день|ежедневно/))) return { rec: { freq: 'daily' }, match: [m[0]] };
+  if ((m = t.match(/по\s+((?:понедельникам|вторникам|средам|четвергам|пятницам|субботам|воскресеньям)(?:\s*(?:,|и)\s*(?:понедельникам|вторникам|средам|четвергам|пятницам|субботам|воскресеньям))*)/))) {
+    const days = WD_PLURAL.filter(([re]) => re.test(m![1])).map(([, d]) => d);
+    const first = days.map((d) => nextWeekday(today, d)).sort()[0];
+    return { rec: { freq: 'weekly', byweekday: days }, date: first, match: [m[0]] };
+  }
+  if ((m = t.match(/кажд\S*\s+(понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)/))) {
+    const d = WD.find(([re]) => re.test(m![1]))![1];
+    return { rec: { freq: 'weekly', byweekday: [d] }, date: nextWeekday(today, d), match: [m[0]] };
+  }
+  if ((m = t.match(/кажд\S*\s+(\d+\s+)?недел\S*|еженедельно/))) {
+    const interval = m[1] ? parseInt(m[1], 10) : 1;
+    return { rec: { freq: 'weekly', interval }, match: [m[0]] };
+  }
+  if ((m = t.match(/(?:кажд\S*\s+месяц\S*|ежемесячно)(?:\s+(\d{1,2})(?:-?го|\s+числа))?/)) || (m = t.match(/(\d{1,2})(?:-?го|\s+числа)\s+кажд\S*\s+месяц\S*/))) {
+    const day = m[1] ? parseInt(m[1], 10) : null;
+    let date: string | undefined;
+    if (day && day >= 1 && day <= 31) {
+      const d = DateTime.fromISO(today, { zone: TZ });
+      let dt = d.set({ day: Math.min(day, d.daysInMonth!) });
+      if (dt.toISODate()! < today) { const nx = d.plus({ months: 1 }); dt = nx.set({ day: Math.min(day, nx.daysInMonth!) }); }
+      date = dt.toISODate()!;
+    }
+    return { rec: { freq: 'monthly' }, date, match: [m[0]] };
+  }
+  if ((m = t.match(/кажд\S*\s+год|ежегодно|раз\s+в\s+год/))) return { rec: { freq: 'yearly' }, match: [m[0]] };
+  return null;
+}

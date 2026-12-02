@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Task } from '../../shared/types';
+import { describeRecurrence } from '../../shared/recurrence';
 import { toLocalDate, toLocalTime, untilDay } from '../../shared/time';
 import { useApp } from '../App';
 import { IconCheck } from '../components/Icons';
@@ -11,6 +12,7 @@ export function TasksScreen() {
   const [items, setItems] = useState<Task[]>([]);
   const [text, setText] = useState('');
   const [due, setDue] = useState('');
+  const [rep, setRep] = useState('');
   const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => { api<{ tasks: Task[] }>('/tasks?all=1').then((r) => setItems(r.tasks)).catch(() => {}); }, [version]);
@@ -24,8 +26,8 @@ export function TasksScreen() {
     if (!text.trim()) return;
     const lines = text.split('\n').map((s) => s.trim()).filter(Boolean);
     // несколько строк → первая — название, остальные — чек-лист
-    await post('/tasks', { title: lines[0], kind: kind === 'note' ? 'note' : 'task', due_date: due || null, checklist: lines.slice(1) });
-    setText(''); setDue(''); refresh();
+    await post('/tasks', { title: lines[0], kind: kind === 'note' ? 'note' : 'task', due_date: due || (rep ? new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }) : null), checklist: lines.slice(1), recurrence: rep ? { freq: rep } : null });
+    setText(''); setDue(''); setRep(''); refresh();
   }
   const update = async (t: Task, body: Partial<Task>) => { await patch(`/tasks/${t.id}`, body); refresh(); };
 
@@ -42,6 +44,11 @@ export function TasksScreen() {
           <textarea className="input" rows={kind === 'note' ? 3 : 1} placeholder={kind === 'task' ? 'Быстрая задача (новая строка — пункт чек-листа)' : 'Заметка'} value={text} onChange={(e) => setText(e.target.value)} aria-label="Текст" />
           <div className="quickadd" style={{ marginTop: 8 }}>
             {kind === 'task' && <input className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Срок" />}
+            {kind === 'task' && (
+              <select className="input" style={{ maxWidth: 140 }} value={rep} onChange={(e) => setRep(e.target.value)} aria-label="Повтор">
+                <option value="">Без повтора</option><option value="weekly">Каждую неделю</option><option value="monthly">Каждый месяц</option><option value="yearly">Каждый год</option>
+              </select>
+            )}
             <button className="btn primary">Добавить</button>
           </div>
         </form>
@@ -62,6 +69,7 @@ export function TasksScreen() {
                   {t.due_at && `${untilDay(toLocalDate(t.due_at))}${toLocalTime(t.due_at) !== '23:59' ? ' ' + toLocalTime(t.due_at) : ''}`}
                   {t.checklist.length ? `${t.due_at ? ' · ' : ''}${doneCount}/${t.checklist.length}` : ''}
                   {t.location ? ` · ${t.location}` : ''}
+                  {t.recurrence ? ` · ↻ ${describeRecurrence(t.recurrence)}` : ''}
                   {t.source !== 'manual' ? ' · от помощника' : ''}
                 </div>
                 {open === t.id && (

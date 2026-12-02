@@ -5,11 +5,12 @@ import type { Attachment, CalendarEvent, Errand, Task } from '../shared/types.js
 import { DEFAULT_SETTINGS } from '../shared/types.js';
 import { relativeDay, toLocalDate, toLocalTime } from '../shared/time.js';
 import { notify, vapid } from './push.js';
+import { sendReminders } from './reminders.js';
 import { handleMessage, recentHistory } from './assistant/index.js';
 import { errandAction } from './assistant/tools.js';
 import { authenticate, checkPassword, issueLocalToken } from './auth.js';
 import { config, integrations, keyFingerprint } from './config.js';
-import { createEvent, createTask, listEvents, openTasks, updateEvent, updateErrand } from './domain.js';
+import { completeTask, createEvent, createTask, deleteEvent, getEvent, listEvents, openTasks, updateEvent, updateErrand } from './domain.js';
 import { briefing } from './flows/briefing.js';
 import { checkWatch } from './flows/calmark.js';
 import { agentStep, finalizeCall, markNoAnswer, type CallRequest, type Turn } from './flows/calls.js';
@@ -25,6 +26,14 @@ export const app = new Hono<Env>().basePath('/api');
 
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const TIME = z.string().regex(/^\d{2}:\d{2}$/);
+const RecSchema = z.object({
+  freq: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
+  interval: z.number().int().min(1).max(52).nullish(),
+  byweekday: z.array(z.number().int().min(0).max(6)).max(7).nullish(),
+  until: DATE.nullish(),
+  count: z.number().int().min(1).max(1000).nullish(),
+}).nullish();
+const SCOPE = z.enum(['one', 'all']).default('one');
 
 app.onError((err, c) => {
   if (err instanceof z.ZodError) return c.json({ error: 'Некорректные данные', details: err.issues.map((i) => i.path.join('.') + ': ' + i.message) }, 400);
@@ -116,21 +125,7 @@ export async function tick() {
   const nowISO = new Date().toISOString();
   let reminders = 0;
   try {
-    for (const d of await getStore().dueReminders(nowISO)) {
-      const s = getStore().service(d.user_id);
-      const ev = await s.get<CalendarEvent>('events', d.id);
-      if (!ev || (ev as any).reminded_at) continue;
-      await s.update('events', ev.id, { reminded_at: nowISO });
-      const mins = Math.round((Date.parse(ev.start_at) - Date.now()) / 60000);
-      const when = mins <= 1 ? 'сейчас' : mins < 60 ? `через ${mins} мин` : `в ${toLocalTime(ev.start_at)}`;
-      await notify(d.user_id, {
-        title: ev.title,
-        body: `${when}${mins > 1 && mins < 60 ? ` (${toLocalTime(ev.start_at)})` : ''}${ev.location ? ` · ${ev.location}` : ''}`,
-        url: `/?tab=calendar&date=${toLocalDate(ev.start_at)}`,
-        tag: `ev-${ev.id}`,
-      });
-      reminders++;
-    }
+    reminders = await sendReminders(nowISO);
   } catch (e: any) {
     console.error('reminders:', e.message); // напр., миграция 0003 ещё не применена
   }
@@ -220,12 +215,13 @@ const EventBody = z.object({
   title: z.string().min(1).max(200), date: DATE, start_time: TIME.nullish(), end_time: TIME.nullish(), duration_min: z.number().int().min(5).max(1440).nullish(),
   location: z.string().max(300).nullish(), reminder_min: z.number().int().min(0).max(10080).nullish(), notes: z.string().max(4000).nullish(),
   kind: z.enum(['event', 'shift', 'appointment']).optional(), status: z.enum(['confirmed', 'pending', 'cancelled']).optional(),
+  recurrence: RecSchema,
 });
 
 app.post('/events', async (c) => c.json(await createEvent(c.get('store'), { ...EventBody.parse(await c.req.json()), source: 'manual' })));
-app.patch('/events/:id', async (c) => c.json(await updateEvent(c.get('store'), c.req.param('id'), EventBody.partial().parse(await c.req.json()))));
+app.patch('/events/:id', async (c) => c.json(await updateEvent(c.get('store'), c.req.param('id'), EventBody.partial().parse(await c.req.json()), SCOPE.parse(c.req.query('scope') ?? undefined))));
 app.delete('/events/:id', async (c) => {
-  await c.get('store').remove('events', c.req.param('id'));
+  await deleteEvent(c.get('store'), c.req.param('id'), SCOPE.parse(c.req.query('scope') ?? undefined));
   return c.json({ ok: true });
 });
 
@@ -239,15 +235,23 @@ app.get('/tasks', async (c) => {
 const TaskBody = z.object({
   title: z.string().min(1).max(500), kind: z.enum(['task', 'note']).optional(), due_date: DATE.nullish(), due_time: TIME.nullish(),
   notes: z.string().max(4000).nullish(), checklist: z.array(z.string().max(200)).max(50).optional(), location: z.string().max(300).nullish(),
+  recurrence: RecSchema,
 });
 app.post('/tasks', async (c) => c.json({ task: await createTask(c.get('store'), { ...TaskBody.parse(await c.req.json()), source: 'manual' }) }));
 app.patch('/tasks/:id', async (c) => {
   const body = z.object({
     title: z.string().min(1).max(500).optional(), done: z.boolean().optional(), notes: z.string().max(4000).nullish(),
     checklist: z.array(z.object({ text: z.string().max(200), done: z.boolean() })).max(50).optional(), due_at: z.string().datetime({ offset: true }).nullish(),
-    location: z.string().max(300).nullish(),
+    location: z.string().max(300).nullish(), recurrence: RecSchema,
   }).parse(await c.req.json());
-  return c.json({ task: await c.get('store').update<Task>('tasks', c.req.param('id'), body) });
+  const s = c.get('store');
+  const { done, ...rest } = body;
+  if (Object.keys(rest).length) await s.update<Task>('tasks', c.req.param('id'), rest);
+  if (done !== undefined) {
+    const r = await completeTask(s, c.req.param('id'), done);
+    return c.json({ task: r.task, next: r.next });
+  }
+  return c.json({ task: await s.get<Task>('tasks', c.req.param('id')) });
 });
 app.delete('/tasks/:id', async (c) => {
   await c.get('store').remove('tasks', c.req.param('id'));
@@ -260,7 +264,7 @@ app.get('/errands/:id', async (c) => {
   const s = c.get('store');
   const e = await s.get<Errand>('errands', c.req.param('id'));
   if (!e) return c.json({ error: 'Не найдено' }, 404);
-  const event = e.event_id ? await s.get<CalendarEvent>('events', e.event_id) : null;
+  const event = e.event_id ? await getEvent(s, e.event_id) : null;
   return c.json({ errand: e, event });
 });
 app.post('/errands/:id/reply', async (c) => {
@@ -292,7 +296,7 @@ app.post('/stt', async (c) => {
 app.get('/today', async (c) => c.json(await briefing(c.get('store'), c.req.query('date') ?? undefined)));
 app.get('/travel/:eventId', async (c) => {
   const s = c.get('store');
-  const ev = await s.get<CalendarEvent>('events', c.req.param('eventId'));
+  const ev = await getEvent(s, c.req.param('eventId'));
   if (!ev) return c.json({ error: 'Не найдено' }, 404);
   return c.json({ travel: await departure(s, ev) });
 });

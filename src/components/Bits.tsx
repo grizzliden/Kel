@@ -24,7 +24,7 @@ export function EventRow({ ev, showDate }: { ev: CalendarEvent; showDate?: strin
     <div className={`row tap ${ev.status === 'pending' ? 'pending' : ''}`} onClick={() => openEvent(ev)} role="button">
       <div className="time">{ev.all_day ? 'день' : toLocalTime(ev.start_at)}</div>
       <div className="main">
-        <div className="title">{ev.title}</div>
+        <div className="title">{ev.title}{ev.recurrence ? ' ↻' : ''}</div>
         <div className="meta">
           {showDate ? showDate + ' · ' : ''}{ev.all_day ? 'весь день' : fmtRange(ev.start_at, ev.end_at)}{ev.location ? ` · ${ev.location}` : ''}
           {ev.kind === 'shift' ? ' · смена' : ''}

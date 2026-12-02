@@ -132,7 +132,7 @@ function DayView({ date, events, onPick }: { date: string; events: CalendarEvent
               <div onClick={(ev) => ev.target === ev.currentTarget && openEvent({ date, start_at: undefined, title: '' })}>
                 {inHour.map((e) => (
                   <button key={e.id} className={`ev ${e.kind} ${e.status === 'pending' ? 'pending' : ''}`} onClick={() => openEvent(e)}>
-                    <span className="title">{e.title}</span>
+                    <span className="title">{e.title}{e.recurrence ? ' ↻' : ''}</span>
                     <small className="tnum">{toLocalTime(e.start_at)}–{toLocalTime(e.end_at)}{e.location ? ` · ${e.location}` : ''}</small>
                   </button>
                 ))}

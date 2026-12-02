@@ -1,9 +1,10 @@
 // Локальный режим помощника (без ИИ): правила для основных команд. Явно помечается в интерфейсе.
 import type { AssistantAction, ChatMessage, Errand } from '../../shared/types.js';
-import { inDay, onDay, relativeDay, todayISODate, toLocalTime, untilDay } from '../../shared/time.js';
+import { inDay, localToISO, onDay, relativeDay, todayISODate, toLocalTime, untilDay } from '../../shared/time.js';
 import { describeEvent, eventsOnDay, findEvents, freeTime, shiftEnd } from '../domain.js';
 import type { UserStore } from '../store/types.js';
-import { cleanTitle, findDate, findTime, norm, splitItems } from './ruParse.js';
+import { cleanTitle, findDate, findRecurrence, findTime, norm, splitItems } from './ruParse.js';
+import { describeRecurrence } from '../../shared/recurrence.js';
 import { runTool } from './tools.js';
 
 interface PendingItem { title: string; date: string; kind: 'event' }
@@ -138,10 +139,23 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
       done.push(`заметка «${body}»`);
       continue;
     }
+    const rh = findRecurrence(raw, today);
     const d = findDate(raw, today);
     const tm = findTime(raw);
-    const title = cleanTitle(raw, [d?.match ?? '', ...tm.match]);
+    const title = cleanTitle(raw, [...(rh?.match ?? []), d?.match ?? '', ...tm.match]);
     if (!title) continue;
+    if (rh) {
+      const date = rh.date ?? d?.date ?? today;
+      const when = describeRecurrence(rh.rec, localToISO(date, tm.time ?? tm.after ?? '12:00'));
+      if (tm.time || tm.after) {
+        await tool('create_event', { title, date, start_time: tm.time ?? tm.after, end_time: tm.before ?? null, recurrence: rh.rec });
+        done.push(`«${title}» ${when} в ${tm.time ?? tm.after}`);
+      } else {
+        await tool('create_task', { title, due_date: date, recurrence: rh.rec });
+        done.push(`задача «${title}» ${when}, ближайший срок ${untilDay(date).replace(/^до /, '')}`);
+      }
+      continue;
+    }
     if (d && d.deadline) {
       await tool('create_task', { title, due_date: d.date });
       done.push(`задача «${title}» ${untilDay(d.date)}`);

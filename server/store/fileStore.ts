@@ -90,9 +90,12 @@ export function createFileStore(file: string | null): StoreFactory {
     async dueReminders(nowISO) {
       const now = Date.parse(nowISO);
       return db.events
-        .filter((e) => e.reminder_min != null && !e.reminded_at && e.status !== 'cancelled' && !e.all_day)
+        .filter((e) => e.reminder_min != null && !e.reminded_at && e.status !== 'cancelled' && !e.all_day && !e.recurrence)
         .filter((e) => { const st = Date.parse(e.start_at); return st > now - 15 * 60000 && st - e.reminder_min * 60000 <= now; })
         .map((e) => ({ user_id: e.user_id, id: e.id }));
+    },
+    async recurringWithReminders() {
+      return db.events.filter((e) => e.recurrence && e.reminder_min != null && e.status !== 'cancelled' && !e.all_day).map((e) => structuredClone(e));
     },
     async getSecret(key) {
       return db.secrets[key] ?? null;
