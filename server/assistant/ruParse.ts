@@ -117,7 +117,7 @@ export function findTime(text: string): TimeHit {
   return hit;
 }
 
-const FILLER = /(?:^|\s)(мне|нужно|надо|необходимо|ещ[её]|также|а также|потом|пожалуйста|не забыть|напомни)(?=\s|$)/g;
+const FILLER = /(?:^|\s)(мне|нужно|надо|необходимо|ещ[её]|также|а также|потом|пожалуйста|не забыть|напомни|по работе|лично)(?=\s|$)/g;
 
 export function cleanTitle(text: string, remove: string[]): string {
   let t = norm(text);

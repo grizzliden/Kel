@@ -191,3 +191,7 @@ summary { cursor: pointer; color: var(--muted); font-size: 14px; min-height: 32p
 .cheat ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 17px; }
 .cheat b { font-size: 18px; }
 .dots i.hol { background: var(--test); }
+.ev.work { border-left-color: var(--info); background: var(--info-soft); }
+.quickadd.wrap { flex-wrap: wrap; }
+.quickadd.wrap input[type=date] { flex: 1 1 150px; min-width: 0; }
+.quickadd.wrap .btn.primary:last-child { flex: 1 1 100%; }

@@ -4,6 +4,9 @@ export type { Recurrence } from './recurrence.js';
 // Общие типы для клиента и сервера.
 
 export type EventKind = 'event' | 'shift' | 'appointment';
+export type Area = 'personal' | 'work';
+/** Смена — всегда работа; иначе по полю area (пусто = личное). */
+export const areaOf = (x: { area?: Area | null; kind?: string }): Area => (x.kind === 'shift' || x.area === 'work' ? 'work' : 'personal');
 export type EventStatus = 'confirmed' | 'pending' | 'cancelled';
 export type Source = 'manual' | 'assistant' | 'calmark' | 'call' | 'screenshot';
 
@@ -22,6 +25,7 @@ export interface CalendarEvent {
   source: Source;
   errand_id: string | null;
   attachment_ids: string[];
+  area?: Area | null; // личное / работа
   recurrence?: Recurrence | null; // повтор серии
   exdates?: string[]; // пропущенные даты повтора (YYYY-MM-DD)
   series_id?: string; // для отдельного повтора: id серии
@@ -43,6 +47,7 @@ export interface Task {
   checklist: ChecklistItem[];
   location: string | null;
   source: Source;
+  area?: Area | null;
   recurrence?: Recurrence | null;
   created_at: string;
   updated_at: string;

@@ -277,6 +277,7 @@ const EventBody = z.object({
   location: z.string().max(300).nullish(), reminder_min: z.number().int().min(0).max(10080).nullish(), notes: z.string().max(4000).nullish(),
   kind: z.enum(['event', 'shift', 'appointment']).optional(), status: z.enum(['confirmed', 'pending', 'cancelled']).optional(),
   recurrence: RecSchema,
+  area: z.enum(['personal', 'work']).nullish(),
 });
 
 app.post('/events', async (c) => c.json(await createEvent(c.get('store'), { ...EventBody.parse(await c.req.json()), source: 'manual' })));
@@ -297,13 +298,14 @@ const TaskBody = z.object({
   title: z.string().min(1).max(500), kind: z.enum(['task', 'note']).optional(), due_date: DATE.nullish(), due_time: TIME.nullish(),
   notes: z.string().max(4000).nullish(), checklist: z.array(z.string().max(200)).max(50).optional(), location: z.string().max(300).nullish(),
   recurrence: RecSchema,
+  area: z.enum(['personal', 'work']).nullish(),
 });
 app.post('/tasks', async (c) => c.json({ task: await createTask(c.get('store'), { ...TaskBody.parse(await c.req.json()), source: 'manual' }) }));
 app.patch('/tasks/:id', async (c) => {
   const body = z.object({
     title: z.string().min(1).max(500).optional(), done: z.boolean().optional(), notes: z.string().max(4000).nullish(),
     checklist: z.array(z.object({ text: z.string().max(200), done: z.boolean() })).max(50).optional(), due_at: z.string().datetime({ offset: true }).nullish(),
-    location: z.string().max(300).nullish(), recurrence: RecSchema,
+    location: z.string().max(300).nullish(), recurrence: RecSchema, area: z.enum(['personal', 'work']).optional(),
   }).parse(await c.req.json());
   const s = c.get('store');
   const { done, ...rest } = body;

@@ -139,6 +139,7 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
       done.push(`заметка «${body}»`);
       continue;
     }
+    const area = isWork(raw) ? 'work' : undefined;
     const rh = findRecurrence(raw, today);
     const d = findDate(raw, today);
     const tm = findTime(raw);
@@ -148,30 +149,30 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
       const date = rh.date ?? d?.date ?? today;
       const when = describeRecurrence(rh.rec, localToISO(date, tm.time ?? tm.after ?? '12:00'));
       if (tm.time || tm.after) {
-        await tool('create_event', { title, date, start_time: tm.time ?? tm.after, end_time: tm.before ?? null, recurrence: rh.rec });
+        await tool('create_event', { title, date, start_time: tm.time ?? tm.after, end_time: tm.before ?? null, recurrence: rh.rec, area });
         done.push(`«${title}» ${when} в ${tm.time ?? tm.after}`);
       } else {
-        await tool('create_task', { title, due_date: date, recurrence: rh.rec });
+        await tool('create_task', { title, due_date: date, recurrence: rh.rec, area });
         done.push(`задача «${title}» ${when}, ближайший срок ${untilDay(date).replace(/^до /, '')}`);
       }
       continue;
     }
     if (d && d.deadline) {
-      await tool('create_task', { title, due_date: d.date });
+      await tool('create_task', { title, due_date: d.date, area });
       done.push(`задача «${title}» ${untilDay(d.date)}`);
     } else if (tm.afterWork) {
       const date = d?.date ?? today;
       const end = await shiftEnd(s, date);
       if (end) {
-        await tool('create_event', { title, date, start_time: end });
+        await tool('create_event', { title, date, start_time: end, area });
         done.push(`«${title}» ${inDay(date)} в ${end} (после смены)`);
       } else needTime.push({ title, date, kind: 'event' });
     } else if (tm.time || tm.after) {
       const date = d?.date ?? today;
-      await tool('create_event', { title, date, start_time: tm.time ?? tm.after, end_time: tm.before ?? null });
+      await tool('create_event', { title, date, start_time: tm.time ?? tm.after, end_time: tm.before ?? null, area });
       done.push(`«${title}» ${inDay(date)} в ${tm.time ?? tm.after}`);
     } else {
-      await tool('create_task', { title, due_date: d?.date ?? null });
+      await tool('create_task', { title, due_date: d?.date ?? null, area });
       done.push(`задача «${title}»${d ? ` ${onDay(d.date)}` : ''}`);
     }
   }
@@ -183,3 +184,9 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
   return { reply: `Записал: ${listJoin(done)}.`, actions };
 }
 
+
+/** Рабочее дело? «После работы» — личное время, не работа. */
+export function isWork(text: string): boolean {
+  const t = norm(text).replace(/после\s+работы/g, '');
+  return /по\s+работе|на\s+работ|рабоч|смен[аеуы]|офис|клиент|заказчик|отч[её]т|совещани|планерк|созвон|коллег|начальник|шеф[ау]?\b|дедлайн|проект/.test(t);
+}

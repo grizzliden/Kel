@@ -1,5 +1,5 @@
 // Доменные операции: используются и REST-маршрутами, и инструментами помощника.
-import type { CalendarEvent, Errand, ErrandStatus, Task } from '../shared/types.js';
+import type { Area, CalendarEvent, Errand, ErrandStatus, Task } from '../shared/types.js';
 import { dayBounds, freeWindows, localToISO, toLocalDate, toLocalTime, fmtRange, inDay, type Interval } from '../shared/time.js';
 import type { UserStore } from './store/types.js';
 import { describeRecurrence, isRecurrence, nextDue, occurrences, type Recurrence } from '../shared/recurrence.js';
@@ -54,6 +54,7 @@ export interface EventInput {
   duration_min?: number | null;
   location?: string | null;
   kind?: CalendarEvent['kind'];
+  area?: Area | null;
   status?: CalendarEvent['status'];
   reminder_min?: number | null;
   notes?: string | null;
@@ -87,6 +88,7 @@ export async function createEvent(s: UserStore, input: EventInput) {
     ...t,
     location: input.location ?? null,
     kind: input.kind ?? 'event',
+    ...(input.area === 'work' ? { area: 'work' } : {}), // поле пишем только для работы — совместимо до миграции 0005
     status: input.status ?? 'confirmed',
     reminder_min: input.reminder_min ?? (t.all_day ? null : 30),
     notes: input.notes ?? null,
@@ -108,6 +110,7 @@ export interface EventPatch {
   reminder_min?: number | null;
   notes?: string | null;
   recurrence?: Recurrence | null; // null — убрать повтор
+  area?: Area | null;
 }
 
 export type Scope = 'one' | 'all';
@@ -132,7 +135,7 @@ export async function updateEvent(s: UserStore, id: string, p: EventPatch, scope
         title: p.title ?? series.title, date: p.date ?? occDate,
         start_time: p.start_time === undefined ? (series.all_day ? null : toLocalTime(occ.start_at)) : p.start_time,
         end_time: p.end_time ?? null, duration_min: p.duration_min ?? durationMin,
-        location: p.location === undefined ? series.location : p.location, kind: series.kind, status: p.status ?? series.status,
+        location: p.location === undefined ? series.location : p.location, kind: series.kind, area: series.area, status: p.status ?? series.status,
         reminder_min: p.reminder_min === undefined ? series.reminder_min : p.reminder_min, notes: p.notes === undefined ? series.notes : p.notes,
         source: series.source,
       });
@@ -145,6 +148,7 @@ export async function updateEvent(s: UserStore, id: string, p: EventPatch, scope
   if (!ev) throw new Error('Событие не найдено');
   const patch: Record<string, any> = {};
   for (const k of ['title', 'location', 'status', 'reminder_min', 'notes'] as const) if (p[k] !== undefined) patch[k] = p[k];
+  if (p.area !== undefined && (p.area === 'work' || (ev as any).area)) patch.area = p.area === 'work' ? 'work' : 'personal';
   if (p.recurrence !== undefined) patch.recurrence = isRecurrence(p.recurrence) ? p.recurrence : null;
   if (p.reminder_min !== undefined && (ev as any).reminded_at) patch.reminded_at = null;
   if (p.date || p.start_time !== undefined || p.end_time !== undefined || p.duration_min) {
@@ -233,6 +237,7 @@ export interface TaskInput {
   location?: string | null;
   source?: Task['source'];
   recurrence?: Recurrence | null;
+  area?: Area | null;
 }
 
 export async function createTask(s: UserStore, input: TaskInput) {
@@ -240,6 +245,7 @@ export async function createTask(s: UserStore, input: TaskInput) {
   return s.insert<Task>('tasks', {
     title: input.title.trim(),
     kind: input.kind ?? 'task',
+    ...(input.area === 'work' ? { area: 'work' } : {}),
     due_at,
     notes: input.notes ?? null,
     checklist: (input.checklist ?? []).map((text) => ({ text, done: false })),

@@ -1,7 +1,7 @@
 // Серверные функции, доступные помощнику. Каждая — конкретное действие с данными пользователя.
 import type Anthropic from '@anthropic-ai/sdk';
 import type { AssistantAction, CalendarEvent, Errand, Task } from '../../shared/types.js';
-import { ERRAND_STATUS_LABEL } from '../../shared/types.js';
+import { areaOf, ERRAND_STATUS_LABEL } from '../../shared/types.js';
 import { dayBounds, toLocalDate, toLocalTime, untilDay } from '../../shared/time.js';
 import { completeTask, createEvent, createTask, deleteEvent, describeEvent, findEvents, freeTime, getEvent, listEvents, openTasks, shiftEnd, updateEvent } from '../domain.js';
 import { barberAction, requestBarber, startWatch, watchAction } from '../flows/calmark.js';
@@ -26,6 +26,7 @@ const recurrence = {
   },
   required: ['freq'],
 };
+const area = { type: 'string', enum: ['personal', 'work'], description: 'Личное или работа. Работа: смены, клиенты, заказчики, офис, отчёты, совещания, коллеги, рабочие звонки. Иначе personal.' };
 const scope = { type: 'string', enum: ['one', 'all'], description: 'Для повторяющегося события: one — только этот день (по умолчанию), all — вся серия' };
 const time = (d = 'Время HH:mm, 24 ч') => str(d);
 
@@ -53,7 +54,7 @@ export const TOOL_DEFS: { name: string; description: string; input_schema: Schem
       properties: {
         title: str('Короткое название по-русски'), date, start_time: time(), end_time: time(), duration_min: { type: 'integer' },
         location: str('Адрес'), reminder_min: { type: 'integer', description: 'За сколько минут напомнить' }, notes: str('Заметки'),
-        kind: { type: 'string', enum: ['event', 'shift', 'appointment'] }, recurrence,
+        kind: { type: 'string', enum: ['event', 'shift', 'appointment'] }, recurrence, area,
       },
       required: ['title', 'date'],
     },
@@ -63,7 +64,7 @@ export const TOOL_DEFS: { name: string; description: string; input_schema: Schem
     description: 'Перенести или изменить событие. Если меняется только дата — время сохраняется. У повторяющихся событий id вида «серия__дата»: по умолчанию меняется только этот день; «навсегда/все» — scope=all.',
     input_schema: {
       type: 'object',
-      properties: { event_id: str('id события'), title: str('Новое название'), date, start_time: time(), end_time: time(), duration_min: { type: 'integer' }, location: str('Адрес'), reminder_min: { type: 'integer' }, recurrence, scope },
+      properties: { event_id: str('id события'), title: str('Новое название'), date, start_time: time(), end_time: time(), duration_min: { type: 'integer' }, location: str('Адрес'), reminder_min: { type: 'integer' }, recurrence, scope, area },
       required: ['event_id'],
     },
   },
@@ -72,7 +73,7 @@ export const TOOL_DEFS: { name: string; description: string; input_schema: Schem
   {
     name: 'create_task',
     description: 'Задача без конкретного времени встречи: «позвонить», «оплатить до пятницы». Срок — due_date. Чек-лист — пункты. Повторяющаяся задача («каждый месяц оплатить арнону») — recurrence: после выполнения появится следующая.',
-    input_schema: { type: 'object', properties: { title: str('Задача'), due_date: date, due_time: time('Время срока, если названо'), checklist: { type: 'array', items: { type: 'string' } }, location: str('Где сделать (адрес/город)'), notes: str('Детали'), recurrence }, required: ['title'] },
+    input_schema: { type: 'object', properties: { title: str('Задача'), due_date: date, due_time: time('Время срока, если названо'), checklist: { type: 'array', items: { type: 'string' } }, location: str('Где сделать (адрес/город)'), notes: str('Детали'), recurrence, area }, required: ['title'] },
   },
   { name: 'create_note', description: 'Заметка (информация без срока).', input_schema: { type: 'object', properties: { text: str('Текст заметки') }, required: ['text'] } },
   { name: 'list_tasks', description: 'Открытые задачи и заметки.', input_schema: { type: 'object', properties: {} } },
@@ -125,10 +126,10 @@ export const TOOL_DEFS: { name: string; description: string; input_schema: Schem
 
 const evBrief = (e: CalendarEvent) => ({
   id: e.id, title: e.title, date: toLocalDate(e.start_at), start: e.all_day ? null : toLocalTime(e.start_at), end: e.all_day ? null : toLocalTime(e.end_at),
-  all_day: e.all_day, location: e.location, kind: e.kind, status: e.status,
+  all_day: e.all_day, location: e.location, kind: e.kind, status: e.status, area: areaOf(e),
   repeats: e.recurrence ? describeRecurrence(e.recurrence, e.start_at) : undefined,
 });
-const taskBrief = (t: Task) => ({ id: t.id, kind: t.kind, title: t.title, repeats: t.recurrence ? describeRecurrence(t.recurrence) : undefined, due: t.due_at ? `${toLocalDate(t.due_at)} ${toLocalTime(t.due_at)}` : null, checklist: t.checklist, location: t.location });
+const taskBrief = (t: Task) => ({ id: t.id, kind: t.kind, area: areaOf(t), title: t.title, repeats: t.recurrence ? describeRecurrence(t.recurrence) : undefined, due: t.due_at ? `${toLocalDate(t.due_at)} ${toLocalTime(t.due_at)}` : null, checklist: t.checklist, location: t.location });
 const errandBrief = (e: Errand) => ({
   id: e.id, type: e.type, title: e.title, status: ERRAND_STATUS_LABEL[e.status], mode: e.mode, summary: e.summary, question: e.question,
   options: e.options.map((o) => ({ id: o.id, label: o.label })), sources: e.sources, updated: e.updated_at,

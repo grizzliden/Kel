@@ -104,7 +104,7 @@ export function TodayScreen() {
               <div key={t.id} className="row">
                 <button className="check" aria-label="Выполнено" onClick={async () => { await patch(`/tasks/${t.id}`, { done: true }); refresh(); }} />
                 <div className="main">
-                  <div className="title">{t.title}</div>
+                  <div className="title">{t.area === 'work' ? '💼 ' : ''}{t.title}</div>
                   {t.due_at && <div className={`meta ${overdue ? 'overdue' : ''}`}>{untilDay(toLocalDate(t.due_at))}{toLocalTime(t.due_at) !== '23:59' ? ` ${toLocalTime(t.due_at)}` : ''}</div>}
                 </div>
               </div>

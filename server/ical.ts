@@ -37,6 +37,7 @@ function vevent(e: CalendarEvent, host: string): string[] {
     for (const d of e.exdates ?? []) L.push(e.all_day ? `EXDATE;VALUE=DATE:${d.replace(/-/g, '')}` : `EXDATE;TZID=${TZ}:${d.replace(/-/g, '')}${t}`);
   }
   if (e.location) L.push(`LOCATION:${esc(e.location)}`);
+  L.push(`CATEGORIES:${e.kind === 'shift' || e.area === 'work' ? 'Работа' : 'Личное'}`);
   if (e.notes) L.push(`DESCRIPTION:${esc(e.notes)}`);
   if (e.status === 'pending') L.push('STATUS:TENTATIVE');
   if (e.reminder_min != null && !e.all_day) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(e.title)}`, `TRIGGER:-PT${e.reminder_min}M`, 'END:VALARM');

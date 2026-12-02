@@ -5,6 +5,7 @@ import { useApp } from '../App';
 import { EventRow } from '../components/Bits';
 import { IconLeft, IconPlus, IconRight } from '../components/Icons';
 import { api } from '../lib/api';
+import { AreaSeg, useAreaFilter } from '../lib/area';
 
 type View = 'day' | 'week' | 'month';
 
@@ -14,6 +15,7 @@ export function CalendarScreen({ initialDate }: { initialDate?: string }) {
   const [view, setView] = useState<View>('day');
   const [sel, setSel] = useState(initialDate ?? today);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [af, setAf, matchArea] = useAreaFilter('calendar');
   const [jdays, setJdays] = useState<Record<string, { holidays: string[]; candles: string | null; havdalah: string | null; closed: boolean }>>({});
 
   const range = useMemo(() => {
@@ -31,13 +33,13 @@ export function CalendarScreen({ initialDate }: { initialDate?: string }) {
 
   const byDay = useMemo(() => {
     const m = new Map<string, CalendarEvent[]>();
-    for (const e of events) {
+    for (const e of events.filter(matchArea)) {
       // многодневные/ночные события показываем в день начала
       const d = toLocalDate(e.start_at);
       m.set(d, [...(m.get(d) ?? []), e]);
     }
     return m;
-  }, [events]);
+  }, [events, af]);
 
   const step = (n: number) => setSel(view === 'day' ? addDays(sel, n) : view === 'week' ? addDays(sel, 7 * n) : shiftMonth(sel, n));
   const [y, mo] = sel.split('-').map(Number);
@@ -56,6 +58,7 @@ export function CalendarScreen({ initialDate }: { initialDate?: string }) {
       <div className="seg">
         {(['day', 'week', 'month'] as View[]).map((v) => <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{{ day: 'День', week: 'Неделя', month: 'Месяц' }[v]}</button>)}
       </div>
+      <AreaSeg value={af} onChange={setAf} />
       {sel !== today && <button className="chip" style={{ border: 'none', margin: '2px 0 6px' }} onClick={() => setSel(today)}>Сегодня</button>}
 
       {view === 'day' && <DayNote j={jdays[sel]} />}
@@ -136,7 +139,7 @@ function DayView({ date, events, onPick }: { date: string; events: CalendarEvent
               <span>{String(h).padStart(2, '0')}:00</span>
               <div onClick={(ev) => ev.target === ev.currentTarget && openEvent({ date, start_at: undefined, title: '' })}>
                 {inHour.map((e) => (
-                  <button key={e.id} className={`ev ${e.kind} ${e.status === 'pending' ? 'pending' : ''}`} onClick={() => openEvent(e)}>
+                  <button key={e.id} className={`ev ${e.kind} ${e.area === 'work' ? 'work' : ''} ${e.status === 'pending' ? 'pending' : ''}`} onClick={() => openEvent(e)}>
                     <span className="title">{e.title}{e.recurrence ? ' ↻' : ''}</span>
                     <small className="tnum">{toLocalTime(e.start_at)}–{toLocalTime(e.end_at)}{e.location ? ` · ${e.location}` : ''}</small>
                   </button>
