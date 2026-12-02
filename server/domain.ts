@@ -249,6 +249,11 @@ export async function createTask(s: UserStore, input: TaskInput) {
   });
 }
 
+type TaskHook = (s: UserStore, done: Task, next: Task | null) => Promise<void>;
+const taskHooks: TaskHook[] = [];
+/** Подписка на выполнение задач (например, машина сдвигает срок техосмотра). */
+export function onTaskComplete(fn: TaskHook) { taskHooks.push(fn); }
+
 /** Отметить задачу. У повторяющейся задачи сразу появляется следующая — со следующим сроком. */
 export async function completeTask(s: UserStore, id: string, done = true) {
   const t = await s.update<Task>('tasks', id, { done });
@@ -262,6 +267,7 @@ export async function completeTask(s: UserStore, id: string, done = true) {
       });
     }
   }
+  if (done) for (const h of taskHooks) await h(s, t, next).catch(() => {});
   return { task: t, next };
 }
 

@@ -10,6 +10,7 @@ import { sendReminders } from './reminders.js';
 import { sendBriefings } from './flows/morning.js';
 import { issueToken, storeForToken } from './tokens.js';
 import { buildIcal } from './ical.js';
+import { syncVehicleTasks } from './vehicles.js';
 import { handleMessage, recentHistory } from './assistant/index.js';
 import { errandAction } from './assistant/tools.js';
 import { authenticate, checkPassword, issueLocalToken } from './auth.js';
@@ -247,13 +248,21 @@ const SettingsSchema = z.object({
   briefing_push: z.boolean(),
   briefing_time: TIME,
   weekly_review: z.boolean(),
+  vehicles: z.array(z.object({
+    id: z.string().max(60), name: z.string().min(1).max(60), plate: z.string().max(20),
+    test_due: DATE.nullable(), insurance_due: DATE.nullable(), service_due: DATE.nullable(),
+    service_every_months: z.number().int().min(1).max(60).nullable(), mileage: z.number().int().min(0).max(5_000_000).nullable(),
+    service_place: z.string().max(200), service_phone: z.string().max(40), notes: z.string().max(2000),
+  })).max(10),
 });
 
 app.put('/settings', async (c) => {
   const s = c.get('store');
   const cur = await s.getSettings();
   const next = SettingsSchema.parse({ ...DEFAULT_SETTINGS, ...cur, ...(await c.req.json()) });
-  return c.json({ settings: await s.saveSettings(next) });
+  const saved = await s.saveSettings(next);
+  await syncVehicleTasks(s, saved, cur);
+  return c.json({ settings: saved });
 });
 
 // События

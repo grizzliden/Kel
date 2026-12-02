@@ -10,6 +10,7 @@ import { research } from '../flows/research.js';
 import { alongTheWay, departure } from '../flows/travel.js';
 import type { UserStore } from '../store/types.js';
 import { describeRecurrence } from '../../shared/recurrence.js';
+import { describeVehicle, newVehicle, syncVehicleTasks } from '../vehicles.js';
 
 type Schema = Anthropic.Tool['input_schema'];
 const str = (description: string) => ({ type: 'string', description });
@@ -103,6 +104,18 @@ export const TOOL_DEFS: { name: string; description: string; input_schema: Schem
     name: 'web_research',
     description: 'Проверить на сайтах: наличие в филиале, цену, часы работы, телефон. Возвращает ссылки. Если сайт не показывает наличие по филиалам — предложит звонок.',
     input_schema: { type: 'object', properties: { question: str('Что узнать, со всеми деталями (модель, размер, район)'), area: str('Город/район') }, required: ['question'] },
+  },
+  {
+    name: 'vehicle',
+    description: 'Машины пользователя: показать карточку или обновить её (техосмотр/טסט, страховка, ТО, пробег, сервис и телефон). Сроки автоматически становятся повторяющимися задачами. Без полей — только показать.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        name: str('Название машины, например Ducato'), plate: str('Номер'), test_due: str('Срок техосмотра YYYY-MM-DD'), insurance_due: str('Срок страховки YYYY-MM-DD'),
+        service_due: str('Следующее ТО YYYY-MM-DD'), service_every_months: { type: 'integer' }, mileage: { type: 'integer', description: 'Пробег, км' },
+        service_place: str('Сервис'), service_phone: str('Телефон сервиса'), notes: str('Заметки'),
+      },
+    },
   },
   { name: 'find_errands', description: 'Поручения и их итоги: что сказали по телефону, что нашли. Для «что мне сказали в сервисе…».', input_schema: { type: 'object', properties: { query: str('Слова для поиска (необязательно)') } } },
   { name: 'errand_reply', description: 'Ответить по поручению: выбрать один из предложенных вариантов (option_id из find_errands). Для «booked_confirmed»/«booked_pending» передай time, если пользователь назвал время, на которое записался на Calmark.', input_schema: { type: 'object', properties: { errand_id: str('id поручения'), option_id: str('id варианта'), time: str('Время записи HH:mm (для booked_*)') }, required: ['errand_id', 'option_id'] } },
@@ -198,6 +211,21 @@ export async function runTool(s: UserStore, name: string, input: any): Promise<T
         const r = await research(s, input);
         actions.push({ type: 'errand_created', id: r.errand.id, label: r.errand.title });
         return ok({ answer: r.message, sources: r.errand.sources, suggested_calls: r.callHints, errand_id: r.errand.id });
+      }
+      case 'vehicle': {
+        const st = await s.getSettings();
+        const { name, ...fields } = input ?? {};
+        const changes = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+        if (!name && !Object.keys(changes).length) return ok({ vehicles: st.vehicles.map(describeVehicle) });
+        const list = [...st.vehicles];
+        let v = list.find((x) => name && x.name.toLowerCase() === String(name).toLowerCase()) ?? (list.length === 1 && !name ? list[0] : undefined);
+        if (!v) { if (!name) throw new Error('Какая машина?'); v = newVehicle(String(name)); list.push(v); }
+        if (!Object.keys(changes).length) return ok({ vehicle: describeVehicle(v) });
+        Object.assign(v, changes);
+        const saved = await s.saveSettings({ ...st, vehicles: list });
+        await syncVehicleTasks(s, saved, st);
+        actions.push({ type: 'task_updated', id: v.id, label: describeVehicle(v) });
+        return ok({ vehicle: describeVehicle(v) });
       }
       case 'find_errands': {
         const all = await s.list<Errand>('errands', { order: { field: 'updated_at', asc: false }, limit: 40 });

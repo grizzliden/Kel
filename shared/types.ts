@@ -90,6 +90,20 @@ export interface Errand {
 
 export interface ErrandOption { id: string; label: string; payload: Record<string, any> }
 
+export interface Vehicle {
+  id: string;
+  name: string; // «Ducato»
+  plate: string;
+  test_due: string | null; // техосмотр (טסט), YYYY-MM-DD
+  insurance_due: string | null; // страховка
+  service_due: string | null; // следующее ТО
+  service_every_months: number | null; // интервал ТО
+  mileage: number | null; // пробег, км
+  service_place: string; // сервис
+  service_phone: string;
+  notes: string;
+}
+
 export interface Settings {
   assistant_name: string;
   owner_name: string;
@@ -104,6 +118,7 @@ export interface Settings {
   briefing_push: boolean; // утренняя сводка уведомлением
   briefing_time: string; // HH:mm
   weekly_review: boolean; // обзор недели по воскресеньям
+  vehicles: Vehicle[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -120,6 +135,7 @@ export const DEFAULT_SETTINGS: Settings = {
   briefing_push: true,
   briefing_time: '07:30',
   weekly_review: true,
+  vehicles: [],
 };
 
 export interface ChatMessage {

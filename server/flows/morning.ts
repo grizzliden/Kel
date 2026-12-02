@@ -21,6 +21,9 @@ export async function morningText(s: UserStore, date = todayISODate()) {
   parts.push(ev.length ? ev.slice(0, 4).map((e) => `${toLocalTime(e.start_at)} ${e.title}`).join(', ') + (ev.length > 4 ? ` и ещё ${ev.length - 4}` : '') : 'Встреч нет');
   if (b.travel && b.nextWithPlace) parts.push(`выезд в ${toLocalTime(b.travel.depart_at)}`);
   if (b.dueToday.length) parts.push(`сроки: ${b.dueToday.slice(0, 3).map((t) => t.title).join(', ')}`);
+  const soonTo = dayBounds(addDays(date, 7)).to;
+  const soon = (await openTasks(s)).filter((t) => t.kind === 'task' && t.due_at && t.due_at >= dayBounds(date).to && t.due_at < soonTo);
+  if (soon.length) parts.push(`скоро: ${soon.slice(0, 2).map((t) => `${t.title} (${toLocalDate(t.due_at!).slice(8)}.${toLocalDate(t.due_at!).slice(5, 7)})`).join(', ')}`);
   if (b.attention.length) parts.push(`ждут ответа: ${b.attention.length}`);
   return parts.join(' · ');
 }

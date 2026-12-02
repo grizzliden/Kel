@@ -10,6 +10,7 @@ import type { UserStore } from '../store/types.js';
 import type { Tier } from './router.js';
 import { runTool, TOOL_DEFS } from './tools.js';
 import { outlook } from '../integrations/local.js';
+import { describeVehicle } from '../vehicles.js';
 
 const SYSTEM = `Ты — личный голосовой помощник пользователя, живущего в Израиле. Общаешься по-русски, коротко и по делу: ответ будет озвучен, поэтому 1–3 предложения, без списков-простыней и без markdown. С израильскими компаниями помощник звонит и говорит на иврите (это делает инструмент call_business).
 
@@ -39,6 +40,7 @@ function contextBlock(settings: Settings, upcoming: string[], outlookText = '') 
 Ближайшие дни: ${week}.
 Тебя зовут «${settings.assistant_name}». Пользователя зовут ${settings.owner_name || 'пользователь'}.
 Барбер по умолчанию: ${settings.calmark.master}, услуга «${settings.calmark.service}».
+${settings.vehicles?.length ? `Машины: ${settings.vehicles.map(describeVehicle).join('; ')}.` : ''}
 ${settings.call_price_limit ? `Лимит цены по умолчанию для звонков: ${settings.call_price_limit} ₪.\n` : ''}Ближайшие события (7 дней): ${upcoming.length ? upcoming.join('; ') : 'нет'}.
 ${outlookText ? `Шаббат, праздники и погода (${settings.city}):\n${outlookText}\nНе назначай встречи с фирмами на шаббат и йом тов; в пятницу и канун праздника учитывай короткий день.` : ''}`;
 }

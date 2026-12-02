@@ -3,6 +3,7 @@ import type { Settings } from '../../shared/types';
 import { useApp } from '../App';
 import { ModeChip } from '../components/Bits';
 import { SiriAndCalendar } from '../components/Integrations';
+import { VehiclesEditor } from '../components/Vehicles';
 import { IconLeft } from '../components/Icons';
 import { api, post, signOut } from '../lib/api';
 import { enablePush, pushState, type PushState } from '../lib/push';
@@ -18,6 +19,7 @@ export function SettingsScreen() {
   const upd = <K extends keyof Settings>(k: K, v: Settings[K]) => set((x) => ({ ...x, [k]: v }));
 
   async function save() {
+    if ((s.vehicles ?? []).some((v) => !v.name.trim())) return toast('Укажите название машины');
     setBusy(true);
     try {
       const r = await api<{ settings: Settings }>('/settings', { method: 'PUT', body: JSON.stringify(s) });
@@ -73,6 +75,7 @@ export function SettingsScreen() {
           <label className="field"><span>Событие по умолчанию, мин</span><input type="number" inputMode="numeric" min={5} max={600} value={s.default_event_min} onChange={(e) => upd('default_event_min', Number(e.target.value))} /></label>
         </div>
       </div>
+      <VehiclesEditor value={s.vehicles ?? []} onChange={(v) => upd('vehicles', v)} />
       <div className="card">
         <h2>Барбер (Calmark)</h2>
         <label className="field"><span>Страница</span><input value={s.calmark.url} onChange={(e) => upd('calmark', { ...s.calmark, url: e.target.value })} /></label>
