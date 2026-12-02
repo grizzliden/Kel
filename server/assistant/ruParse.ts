@@ -178,3 +178,39 @@ export function findRecurrence(text: string, today: string): RecurrenceHit | nul
   if ((m = t.match(/кажд\S*\s+год|ежегодно|раз\s+в\s+год/))) return { rec: { freq: 'yearly' }, match: [m[0]] };
   return null;
 }
+
+// ---- Дни рождения: «у мамы день рождения 14 марта 1966», «день рождения Саши 3.05» ----
+const MONTH_STEMS = ['январ', 'феврал', 'март', 'апрел', 'ма', 'июн', 'июл', 'август', 'сентябр', 'октябр', 'ноябр', 'декабр'];
+
+/** Родительный → именительный для типичных имён и родственников (мамы → мама, Саши → Саша, Олега → Олег). */
+export function nominative(gen: string): string {
+  const w = gen.trim();
+  let n = w;
+  if (/ея$/i.test(w)) n = w.replace(/ея$/i, 'ей');
+  else if (/ы$/i.test(w)) n = w.replace(/ы$/i, 'а');
+  else if (/[шжчщкгх]и$/i.test(w)) n = w.replace(/и$/i, 'а');
+  else if (/и$/i.test(w)) n = w.replace(/и$/i, 'я');
+  else if (/[бвгдзклмнпрстфхцчшщ]а$/i.test(w) && w.length > 3) n = w.replace(/а$/i, '');
+  return n.charAt(0).toUpperCase() + n.slice(1);
+}
+
+export function findBirthday(text: string): { name: string; date: string } | null {
+  const t = norm(text);
+  const m =
+    t.match(/у\s+([а-яa-z-]+)\s+(?:день\s+рождени[яе]|др)\s+(.+)$/) ??
+    t.match(/(?:день\s+рождени[яе]|др)\s+(?:у\s+)?([а-яa-z-]+)\s+(.+)$/);
+  if (!m) return null;
+  const rest = m[2];
+  let day: number, month: number, year: number | null = null;
+  let d = rest.match(/(\d{1,2})\s+([а-я]+)(?:\s+(\d{4}))?/);
+  if (d) {
+    const mi = MONTH_STEMS.findIndex((s) => d![2].startsWith(s));
+    if (mi < 0) return null;
+    day = +d[1]; month = mi + 1; year = d[3] ? +d[3] : null;
+  } else if ((d = rest.match(/(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?/))) {
+    day = +d[1]; month = +d[2]; year = d[3] ? (+d[3] < 100 ? 1900 + +d[3] : +d[3]) : null;
+  } else return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const mm = String(month).padStart(2, '0'), dd = String(day).padStart(2, '0');
+  return { name: nominative(m[1]), date: year ? `${year}-${mm}-${dd}` : `--${mm}-${dd}` };
+}

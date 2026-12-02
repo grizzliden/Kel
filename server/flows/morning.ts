@@ -8,6 +8,27 @@ import { notify } from '../push.js';
 import { getStore } from '../storeInstance.js';
 import type { UserStore } from '../store/types.js';
 import { briefing } from './briefing.js';
+import { birthdaysInRange, DEFAULT_REMIND, nextBirthday, whenLabel, ageLabel } from '../../shared/birthdays.js';
+
+/** Напоминания о днях рождения: за N дней (по умолчанию за неделю, накануне и в день). */
+async function birthdayPushes(uid: string, s: UserStore, today: string, nowISO: string) {
+  const store = getStore();
+  let n = 0;
+  for (const p of (await s.getSettings()).people ?? []) {
+    const h = nextBirthday(p, today);
+    if (!h || !(p.remind_days?.length ? p.remind_days : DEFAULT_REMIND).includes(h.daysLeft)) continue;
+    const mark = `${nowISO}#${crypto.randomUUID()}`;
+    if ((await store.setSecretOnce(`bday:${uid}:${p.id}:${h.date}:${h.daysLeft}`, mark)) !== mark) continue;
+    const who = `${p.name}${h.age ? ` исполняется ${ageLabel(h.age)}` : ''}`;
+    await notify(uid, {
+      title: h.daysLeft === 0 ? `🎂 Сегодня день рождения: ${p.name}` : `🎂 ${whenLabel(h.daysLeft)[0].toUpperCase()}${whenLabel(h.daysLeft).slice(1)} день рождения`,
+      body: h.daysLeft === 0 ? `${who}. Не забудьте поздравить!` : `${who}${h.daysLeft >= 5 ? ' — время подумать о подарке' : ''}${p.notes ? `. Идеи: ${p.notes}` : ''}`,
+      url: '/?tab=tasks&id=birthdays', tag: `bday-${p.id}-${h.date}`,
+    });
+    n++;
+  }
+  return n;
+}
 
 /** Короткий текст для уведомления (iOS показывает ~4 строки). */
 export async function morningText(s: UserStore, date = todayISODate()) {
@@ -20,6 +41,8 @@ export async function morningText(s: UserStore, date = todayISODate()) {
   const ev = b.events.filter((e) => !e.all_day);
   parts.push(ev.length ? ev.slice(0, 4).map((e) => `${toLocalTime(e.start_at)} ${e.title}`).join(', ') + (ev.length > 4 ? ` и ещё ${ev.length - 4}` : '') : 'Встреч нет');
   if (b.travel && b.nextWithPlace) parts.push(`выезд в ${toLocalTime(b.travel.depart_at)}`);
+  const bd = birthdaysInRange((await s.getSettings()).people ?? [], date, addDays(date, 1));
+  if (bd.length) parts.push(bd.map((h) => `🎂 ${h.date === date ? 'сегодня' : 'завтра'} ${h.person.name}${h.age ? ` (${h.age})` : ''}`).join(', '));
   if (b.dueToday.length) parts.push(`сроки: ${b.dueToday.slice(0, 3).map((t) => t.title).join(', ')}`);
   const soonTo = dayBounds(addDays(date, 7)).to;
   const soon = (await openTasks(s)).filter((t) => t.kind === 'task' && t.due_at && t.due_at >= dayBounds(date).to && t.due_at < soonTo);
@@ -52,9 +75,10 @@ export async function sendBriefings(nowISO: string): Promise<number> {
   for (const uid of await store.pushUsers()) {
     const s = store.service(uid);
     const st = await s.getSettings();
-    if (!st.briefing_push) continue;
     const at = minutesOfDay(st.briefing_time || '07:30');
     if (nowMin < at || nowMin > at + 180) continue;
+    sent += await birthdayPushes(uid, s, today, nowISO);
+    if (!st.briefing_push) continue;
     const mark = `${nowISO}#${crypto.randomUUID()}`;
     const claim = await store.setSecretOnce(`brief:${uid}:${today}`, mark);
     if (claim !== mark) continue; // уже отправляли сегодня

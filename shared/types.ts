@@ -1,4 +1,6 @@
 import type { Recurrence } from './recurrence.js';
+import type { Person } from './birthdays.js';
+export type { Person } from './birthdays.js';
 export type { Recurrence } from './recurrence.js';
 
 // Общие типы для клиента и сервера.
@@ -124,6 +126,7 @@ export interface Settings {
   briefing_time: string; // HH:mm
   weekly_review: boolean; // обзор недели по воскресеньям
   vehicles: Vehicle[];
+  people: Person[]; // близкие — дни рождения
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -141,6 +144,7 @@ export const DEFAULT_SETTINGS: Settings = {
   briefing_time: '07:30',
   weekly_review: true,
   vehicles: [],
+  people: [],
 };
 
 export interface ChatMessage {

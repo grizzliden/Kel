@@ -3,7 +3,7 @@ import type { AssistantAction, ChatMessage, Errand } from '../../shared/types.js
 import { inDay, localToISO, onDay, relativeDay, todayISODate, toLocalTime, untilDay } from '../../shared/time.js';
 import { describeEvent, eventsOnDay, findEvents, freeTime, shiftEnd } from '../domain.js';
 import type { UserStore } from '../store/types.js';
-import { cleanTitle, findDate, findRecurrence, findTime, norm, splitItems } from './ruParse.js';
+import { cleanTitle, findBirthday, findDate, findRecurrence, findTime, nominative, norm, splitItems } from './ruParse.js';
 import { describeRecurrence } from '../../shared/recurrence.js';
 import { runTool } from './tools.js';
 
@@ -38,6 +38,19 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
       }
       return { reply: `Записал: ${listJoin(done)}.`, actions };
     }
+  }
+
+  // Дни рождения
+  const bd = findBirthday(text);
+  if (bd) {
+    const r = await tool('birthday', { action: 'save', name: bd.name, date: bd.date });
+    return { reply: `Запомнил: ${bd.name}, день рождения ${r.next.slice(8)}.${r.next.slice(5, 7)} — ${r.when}${r.turns ? `, исполнится ${r.turns}` : ''}. Напомню за неделю, накануне и в сам день.`, actions };
+  }
+  const askBd = t.match(/когда\s+(?:у\s+)?(?:день\s+рождени[яе]|др)\s+(?:у\s+)?([а-яa-z-]+)/);
+  if (askBd || /ближайшие\s+дни\s+рождени/.test(t)) {
+    const r = await tool('birthday', { action: 'list', name: askBd ? nominative(askBd[1]) : undefined });
+    if (!r.birthdays.length) return { reply: askBd ? `Не знаю день рождения ${askBd[1]}. Скажите: «у ${askBd[1]} день рождения 14 марта».` : 'Дней рождения в списке нет.', actions };
+    return { reply: r.birthdays.map((b: any) => `${b.name}: ${b.date.slice(8)}.${b.date.slice(5, 7)}, ${b.when}${b.turns ? ` (${b.turns})` : ''}`).join('; ') + '.', actions };
   }
 
   // «Что мне сказали в сервисе про запчасть?»

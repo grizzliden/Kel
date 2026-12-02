@@ -5,6 +5,7 @@ import { useApp } from '../App';
 import { EventRow, StatusChip } from '../components/Bits';
 import { IconGear, IconPlus } from '../components/Icons';
 import { api, patch } from '../lib/api';
+import { UpcomingBirthdays } from '../components/Birthdays';
 
 interface Today {
   weather: null | { icon: string; tmin: number; tmax: number; text: string; rain: number };
@@ -94,6 +95,8 @@ export function TodayScreen() {
         {d && !d.events.length && <p className="empty">Событий нет</p>}
         {d?.events.map((e) => <EventRow key={e.id} ev={e} />)}
       </div>
+
+      <UpcomingBirthdays />
 
       {!!tasks.length && (
         <div className="card">

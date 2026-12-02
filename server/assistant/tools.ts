@@ -11,6 +11,9 @@ import { alongTheWay, departure } from '../flows/travel.js';
 import type { UserStore } from '../store/types.js';
 import { describeRecurrence } from '../../shared/recurrence.js';
 import { describeVehicle, newVehicle, syncVehicleTasks } from '../vehicles.js';
+import { ageLabel, DEFAULT_REMIND, nextBirthday, parseBirthday, whenLabel, type BirthdayHit } from '../../shared/birthdays.js';
+import { todayISODate } from '../../shared/time.js';
+import crypto from 'node:crypto';
 
 type Schema = Anthropic.Tool['input_schema'];
 const str = (description: string) => ({ type: 'string', description });
@@ -116,6 +119,21 @@ export const TOOL_DEFS: { name: string; description: string; input_schema: Schem
         service_due: str('Следующее ТО YYYY-MM-DD'), service_every_months: { type: 'integer' }, mileage: { type: 'integer', description: 'Пробег, км' },
         service_place: str('Сервис'), service_phone: str('Телефон сервиса'), notes: str('Заметки'),
       },
+    },
+  },
+  {
+    name: 'birthday',
+    description: 'Дни рождения близких: добавить/изменить (имя, дата, идеи подарков, за сколько дней напомнить), удалить или показать ближайшие. Год рождения можно не указывать.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['save', 'remove', 'list'] },
+        name: str('Имя, как называет пользователь: «Мама», «Саша»'),
+        date: str('Дата рождения YYYY-MM-DD; если год неизвестен — --MM-DD'),
+        relation: str('Кем приходится'), notes: str('Идеи подарков, заметки'),
+        remind_days: { type: 'array', items: { type: 'integer' }, description: 'За сколько дней напомнить, по умолчанию [7,1,0]' },
+      },
+      required: ['action'],
     },
   },
   { name: 'find_errands', description: 'Поручения и их итоги: что сказали по телефону, что нашли. Для «что мне сказали в сервисе…».', input_schema: { type: 'object', properties: { query: str('Слова для поиска (необязательно)') } } },
@@ -227,6 +245,39 @@ export async function runTool(s: UserStore, name: string, input: any): Promise<T
         await syncVehicleTasks(s, saved, st);
         actions.push({ type: 'task_updated', id: v.id, label: describeVehicle(v) });
         return ok({ vehicle: describeVehicle(v) });
+      }
+      case 'birthday': {
+        const st = await s.getSettings();
+        const people = [...(st.people ?? [])];
+        const today = todayISODate();
+        const find = (n?: string) => people.find((p) => n && p.name.toLowerCase() === String(n).toLowerCase());
+        if (input.action === 'list') {
+          const up = people.map((p) => nextBirthday(p, today)).filter(Boolean).sort((a, b) => a!.daysLeft - b!.daysLeft) as BirthdayHit[];
+          const hit = input.name ? up.filter((h) => h.person.name.toLowerCase() === String(input.name).toLowerCase()) : up.slice(0, 10);
+          return ok({ birthdays: hit.map((h) => ({ name: h.person.name, date: h.date, when: whenLabel(h.daysLeft), turns: h.age, notes: h.person.notes || undefined })) });
+        }
+        if (!input.name) throw new Error('Чей день рождения?');
+        if (input.action === 'remove') {
+          const p = find(input.name);
+          if (!p) throw new Error(`Не нашёл ${input.name}`);
+          await s.saveSettings({ ...st, people: people.filter((x) => x.id !== p.id) });
+          actions.push({ type: 'task_updated', id: p.id, label: `Удалён день рождения: ${p.name}` });
+          return ok({ removed: p.name });
+        }
+        let p = find(input.name);
+        if (!p) {
+          if (!input.date) throw new Error('Какая дата рождения?');
+          p = { id: crypto.randomUUID(), name: String(input.name), relation: '', birthday: '', notes: '', remind_days: [...DEFAULT_REMIND] };
+          people.push(p);
+        }
+        if (input.date) { if (!parseBirthday(input.date)) throw new Error('Дата в формате YYYY-MM-DD или --MM-DD'); p.birthday = input.date; }
+        if (input.relation !== undefined) p.relation = input.relation;
+        if (input.notes !== undefined) p.notes = p.notes && !String(input.notes).includes(p.notes) ? `${p.notes}; ${input.notes}` : input.notes;
+        if (Array.isArray(input.remind_days)) p.remind_days = input.remind_days;
+        await s.saveSettings({ ...st, people });
+        const h = nextBirthday(p, today)!;
+        actions.push({ type: 'task_updated', id: p.id, label: `🎂 ${p.name}: ${h.date.slice(8)}.${h.date.slice(5, 7)}${h.age ? `, исполнится ${ageLabel(h.age)}` : ''} (${whenLabel(h.daysLeft)})` });
+        return ok({ saved: p.name, next: h.date, when: whenLabel(h.daysLeft), turns: h.age });
       }
       case 'find_errands': {
         const all = await s.list<Errand>('errands', { order: { field: 'updated_at', asc: false }, limit: 40 });

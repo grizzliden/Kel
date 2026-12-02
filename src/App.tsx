@@ -110,7 +110,8 @@ function Shell({ cfg }: { cfg: AppConfig }) {
   const toast = useCallback((m: string) => { setToastMsg(m); setTimeout(() => setToastMsg(''), 3200); }, []);
   const ctx: Ctx = {
     cfg, settings, setSettings, version, refresh: () => setVersion((v) => v + 1),
-    openAssistant: (o) => setAssistant(o ?? {}), openEvent: (ev) => setEditing(ev),
+    openAssistant: (o) => setAssistant(o ?? {}),
+    openEvent: (ev) => { if (ev.id?.startsWith('bday:')) { setTab('tasks'); setTabArg('birthdays'); } else setEditing(ev); },
     goto: (t, arg) => { setTab(t); setTabArg(arg); window.scrollTo(0, 0); }, toast, attention, setAttention,
   };
 
@@ -119,7 +120,7 @@ function Shell({ cfg }: { cfg: AppConfig }) {
       <main className="app">
         {tab === 'today' && <TodayScreen />}
         {tab === 'calendar' && <CalendarScreen initialDate={tabArg} />}
-        {tab === 'tasks' && <TasksScreen />}
+        {tab === 'tasks' && <TasksScreen key={tabArg ?? 'tasks'} initial={tabArg} />}
         {tab === 'errands' && <ErrandsScreen focusId={tabArg} />}
         {tab === 'settings' && <SettingsScreen />}
       </main>

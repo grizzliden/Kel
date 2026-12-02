@@ -3,6 +3,22 @@ import type { Area, CalendarEvent, Errand, ErrandStatus, Task } from '../shared/
 import { dayBounds, freeWindows, localToISO, toLocalDate, toLocalTime, fmtRange, inDay, type Interval } from '../shared/time.js';
 import type { UserStore } from './store/types.js';
 import { describeRecurrence, isRecurrence, nextDue, occurrences, type Recurrence } from '../shared/recurrence.js';
+import { birthdaysInRange, birthdayTitle, type Person } from '../shared/birthdays.js';
+
+/** Дни рождения как события «на весь день» (только для просмотра; id `bday:<человек>:<дата>`). */
+export function birthdayEvents(people: Person[], fromISO: string, toISO: string, userId: string): CalendarEvent[] {
+  if (!people.length) return [];
+  const from = toLocalDate(fromISO);
+  const to = toLocalDate(new Date(Date.parse(toISO) - 1).toISOString());
+  return birthdaysInRange(people, from, to).map((h) => {
+    const { from: s, to: e } = dayBounds(h.date);
+    return {
+      id: `bday:${h.person.id}:${h.date}`, user_id: userId, title: birthdayTitle(h), start_at: s, end_at: e, all_day: true,
+      location: null, kind: 'event', status: 'confirmed', reminder_min: null, notes: h.person.notes || null, source: 'manual',
+      errand_id: null, attachment_ids: [], area: 'personal', created_at: s, updated_at: s,
+    } as CalendarEvent;
+  });
+}
 
 export async function listEvents(s: UserStore, from: string, to: string): Promise<CalendarEvent[]> {
   const rows = await s.list<CalendarEvent>('events', {
@@ -14,7 +30,8 @@ export async function listEvents(s: UserStore, from: string, to: string): Promis
   });
   const single = rows.filter((e) => e.status !== 'cancelled' && !isRecurrence(e.recurrence));
   const instances = (await recurringSeries(s, to)).flatMap((e) => expandSeries(e, from, to));
-  return [...single, ...instances].sort((a, b) => a.start_at.localeCompare(b.start_at));
+  const bdays = birthdayEvents((await s.getSettings()).people ?? [], from, to, s.userId);
+  return [...single, ...instances, ...bdays].sort((a, b) => a.start_at.localeCompare(b.start_at));
 }
 
 /** Серии повторяющихся событий, начавшиеся до `to`. До применения миграции 0004 — пусто. */
@@ -121,6 +138,7 @@ export type Scope = 'one' | 'all';
  * 'all' — вся серия.
  */
 export async function updateEvent(s: UserStore, id: string, p: EventPatch, scope: Scope = 'one') {
+  if (id.startsWith('bday:')) throw new Error('Это день рождения — он меняется в списке «Дни рождения»');
   const { seriesId, date: occDate } = splitOccurrenceId(id);
   if (occDate) {
     const series = await s.get<CalendarEvent>('events', seriesId);
@@ -166,6 +184,7 @@ export async function updateEvent(s: UserStore, id: string, p: EventPatch, scope
 
 /** Удаление. Для повтора: 'one' — пропустить этот день, 'all' — удалить всю серию. */
 export async function deleteEvent(s: UserStore, id: string, scope: Scope = 'one') {
+  if (id.startsWith('bday:')) throw new Error('Это день рождения — он удаляется в списке «Дни рождения»');
   const { seriesId, date } = splitOccurrenceId(id);
   if (date && scope === 'one') {
     const series = await s.get<CalendarEvent>('events', seriesId);

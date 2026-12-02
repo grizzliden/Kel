@@ -254,6 +254,11 @@ const SettingsSchema = z.object({
     service_every_months: z.number().int().min(1).max(60).nullable(), mileage: z.number().int().min(0).max(5_000_000).nullable(),
     service_place: z.string().max(200), service_phone: z.string().max(40), notes: z.string().max(2000),
   })).max(10),
+  people: z.array(z.object({
+    id: z.string().max(60), name: z.string().min(1).max(60), relation: z.string().max(40),
+    birthday: z.string().regex(/^(\d{4}|-)-\d{2}-\d{2}$/), notes: z.string().max(1000),
+    remind_days: z.array(z.number().int().min(0).max(60)).max(5),
+  })).max(300),
 });
 
 app.put('/settings', async (c) => {
