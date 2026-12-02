@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Settings } from '../../shared/types';
 import { useApp } from '../App';
 import { ModeChip } from '../components/Bits';
+import { SiriAndCalendar } from '../components/Integrations';
 import { IconLeft } from '../components/Icons';
 import { api, post, signOut } from '../lib/api';
 import { enablePush, pushState, type PushState } from '../lib/push';
@@ -51,6 +52,7 @@ export function SettingsScreen() {
           {push === 'on' && <button className="btn" onClick={async () => { try { setPush(await enablePush()); toast('Подписка обновлена'); } catch (e: any) { toast(e.message); } }}>Переподключить</button>}
         </div>
       </div>
+      <SiriAndCalendar />
       <div className="card">
         <h2>Дорога</h2>
         <label className="field"><span>Домашний адрес</span><input value={s.home_address} onChange={(e) => upd('home_address', e.target.value)} placeholder="Для расчёта времени выезда" /></label>

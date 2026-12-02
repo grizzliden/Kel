@@ -89,6 +89,11 @@ export function createSupabaseStore(cfg: Cfg): StoreFactory {
       if (error) throw new Error(error.message);
       return (data ?? []).filter((e: any) => !e.recurrence && Date.parse(e.start_at) - e.reminder_min * 60000 <= now).map((e: any) => ({ user_id: e.user_id, id: e.id }));
     },
+    async tokenOwner(hash) {
+      const { data, error } = await needService().from('api_tokens').select('id,user_id,scope').eq('token_hash', hash).maybeSingle();
+      if (error) return null;
+      return data ?? null;
+    },
     async recurringWithReminders() {
       const { data, error } = await needService().from('events').select('*')
         .not('recurrence', 'is', null).not('reminder_min', 'is', null).eq('all_day', false).neq('status', 'cancelled');

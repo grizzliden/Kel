@@ -6,6 +6,8 @@ import { DEFAULT_SETTINGS } from '../shared/types.js';
 import { relativeDay, toLocalDate, toLocalTime } from '../shared/time.js';
 import { notify, vapid } from './push.js';
 import { sendReminders } from './reminders.js';
+import { issueToken, storeForToken } from './tokens.js';
+import { buildIcal } from './ical.js';
 import { handleMessage, recentHistory } from './assistant/index.js';
 import { errandAction } from './assistant/tools.js';
 import { authenticate, checkPassword, issueLocalToken } from './auth.js';
@@ -119,6 +121,28 @@ app.post('/twilio/status', async (c) => {
   return c.text('ok');
 });
 
+// ---------- Siri и календарь iPhone (вход по личному ключу) ----------
+
+app.post('/siri', async (c) => {
+  const s = await storeForToken(c.req.header('authorization')?.replace(/^Bearer\s+/i, ''), 'assistant');
+  if (!s) return c.text('Ключ для Siri не подходит. Создайте новый в настройках Кэла.', 401);
+  const ct = c.req.header('content-type') ?? '';
+  const raw = ct.includes('json') ? (await c.req.json().catch(() => ({})))?.text : await c.req.text();
+  const text = String(raw ?? '').trim().slice(0, 4000);
+  if (!text) return c.text('Я ничего не услышал. Повторите, пожалуйста.');
+  const r = await handleMessage(s, text);
+  return c.text(r.reply.replace(/\n+⚠️[^\n]*/g, '').trim());
+});
+
+app.get('/ical/:token', async (c) => {
+  const token = c.req.param('token').replace(/\.ics$/, '');
+  const s = await storeForToken(token, 'ical');
+  if (!s) return c.text('Not found', 404);
+  const settings = await s.getSettings();
+  const body = await buildIcal(s, new URL(c.req.url).host, settings.assistant_name || 'Кэл');
+  return c.body(body, 200, { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'no-store' });
+});
+
 // ---------- Cron ----------
 
 export async function tick() {
@@ -157,6 +181,27 @@ app.use('*', async (c, next) => {
   if (!u) return c.json({ error: 'Нужен вход' }, 401);
   c.set('store', getStore().forUser(u.id, u.token));
   await next();
+});
+
+// Личные ключи (Siri, календарь)
+app.get('/tokens', async (c) => {
+  const rows = await c.get('store').list<any>('api_tokens');
+  return c.json({ tokens: rows.map((t) => ({ id: t.id, scope: t.scope, prefix: t.prefix, created_at: t.created_at, last_used_at: t.last_used_at })) });
+});
+app.post('/tokens', async (c) => {
+  const { scope } = z.object({ scope: z.enum(['assistant', 'ical']) }).parse(await c.req.json());
+  const token = await issueToken(c.get('store'), scope);
+  const origin = new URL(c.req.url).origin;
+  return c.json({
+    token,
+    siri_url: `${origin}/api/siri`,
+    ical_url: `${origin}/api/ical/${token}.ics`,
+    webcal_url: `${origin.replace(/^https?:/, 'webcal:')}/api/ical/${token}.ics`,
+  });
+});
+app.delete('/tokens/:id', async (c) => {
+  await c.get('store').remove('api_tokens', c.req.param('id'));
+  return c.json({ ok: true });
 });
 
 // Push-подписки

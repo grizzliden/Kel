@@ -6,12 +6,12 @@ import { DEFAULT_SETTINGS, type Settings } from '../../shared/types.js';
 import { matches, TABLE_DEFAULTS, type Query, type StoreFactory, type Table, type UserStore } from './types.js';
 
 interface DB {
-  events: any[]; tasks: any[]; errands: any[]; messages: any[]; attachments: any[]; push_subs: any[];
+  events: any[]; tasks: any[]; errands: any[]; messages: any[]; attachments: any[]; push_subs: any[]; api_tokens: any[];
   profiles: Record<string, Settings>;
   secrets: Record<string, string>;
 }
 
-const empty = (): DB => ({ events: [], tasks: [], errands: [], messages: [], attachments: [], push_subs: [], profiles: {}, secrets: {} });
+const empty = (): DB => ({ events: [], tasks: [], errands: [], messages: [], attachments: [], push_subs: [], api_tokens: [], profiles: {}, secrets: {} });
 
 export function createFileStore(file: string | null): StoreFactory {
   let db: DB = empty();
@@ -93,6 +93,10 @@ export function createFileStore(file: string | null): StoreFactory {
         .filter((e) => e.reminder_min != null && !e.reminded_at && e.status !== 'cancelled' && !e.all_day && !e.recurrence)
         .filter((e) => { const st = Date.parse(e.start_at); return st > now - 15 * 60000 && st - e.reminder_min * 60000 <= now; })
         .map((e) => ({ user_id: e.user_id, id: e.id }));
+    },
+    async tokenOwner(hash) {
+      const t = db.api_tokens.find((x) => x.token_hash === hash);
+      return t ? { id: t.id, user_id: t.user_id, scope: t.scope } : null;
     },
     async recurringWithReminders() {
       return db.events.filter((e) => e.recurrence && e.reminder_min != null && e.status !== 'cancelled' && !e.all_day).map((e) => structuredClone(e));
