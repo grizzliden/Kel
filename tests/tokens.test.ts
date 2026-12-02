@@ -50,3 +50,25 @@ describe('Siri и календарь iPhone', () => {
     expect((await app.request('/api/ical/kel_cal_wrong.ics')).status).toBe(404);
   });
 });
+
+describe('письма и счета', () => {
+  it('счёт → задача «Оплатить» со сроком, суммой и номером', async () => {
+    const h = await login();
+    const { getStore } = await import('../server/storeInstance.js');
+    const { LOCAL_USER_ID } = await import('../server/auth.js');
+    const att = await getStore().forUser(LOCAL_USER_ID).insert<any>('attachments', {
+      mime: 'application/pdf', data_base64: 'JVBERi0=',
+      extracted: {
+        kind: 'bill', title_ru: 'Арнона, 1-й квартал', sender: 'Ирия Ришон-ле-Циона (עיריית ראשון לציון)',
+        action_ru: 'Оплатить 1240 ₪ до 15.01 на сайте ирии', action_required: true, payment_ref: '12345678',
+        translation_ru: 'Счёт за арнону…', date: null, time: null, end_time: null, address: null,
+        amount: 1240, currency: '₪', deadline: '2027-01-15', summary_ru: 'Счёт за арнону', original_language: 'he',
+      },
+    });
+    const r = await (await app.request(`/api/screenshots/${att.id}/apply`, { method: 'POST', headers: h, body: JSON.stringify({ as: 'task' }) })).json();
+    expect(r.task.title).toBe('Оплатить: Арнона, 1-й квартал — 1240 ₪');
+    expect(r.task.notes).toContain('Номер для оплаты: 12345678');
+    expect(r.task.notes).toContain('От: Ирия');
+    expect(r.task.due_at.slice(0, 10)).toBe('2027-01-15');
+  });
+});

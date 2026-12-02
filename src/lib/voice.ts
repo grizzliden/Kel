@@ -188,3 +188,11 @@ export async function imageToBase64(file: File): Promise<{ data: string; mime: '
   const url = c.toDataURL('image/jpeg', 0.85);
   return { data: url.split(',')[1], mime: 'image/jpeg' };
 }
+
+/** Файл (PDF) как есть в base64. */
+export async function fileToBase64(file: File): Promise<{ data: string; mime: 'application/pdf' }> {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return { data: btoa(bin), mime: 'application/pdf' };
+}

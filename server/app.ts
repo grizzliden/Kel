@@ -353,13 +353,15 @@ app.get('/along', async (c) => {
 // Скриншоты
 app.post('/screenshots', async (c) => {
   const s = c.get('store');
-  const body = z.object({ image_base64: z.string().max(5_800_000), mime: z.enum(['image/jpeg', 'image/png', 'image/webp']), event_id: z.string().uuid().nullish() }).parse(await c.req.json());
+  const body = z.object({ image_base64: z.string().max(5_800_000), mime: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']), event_id: z.string().max(80).nullish() }).parse(await c.req.json());
+  const eventId = body.event_id ? body.event_id.split('__')[0] : null; // повтор → его серия
   let extracted = null;
   let error: string | null = null;
+  // Если скрин прикрепляют к событию — распознавать не обязательно, но полезно
   try { extracted = await extractFromImage(body.image_base64, body.mime); } catch (e: any) { error = e.message; }
-  const att = await s.insert<Attachment>('attachments', { mime: body.mime, data_base64: body.image_base64, extracted, event_id: body.event_id ?? null });
-  if (body.event_id) {
-    const ev = await s.get<CalendarEvent>('events', body.event_id);
+  const att = await s.insert<Attachment>('attachments', { mime: body.mime, data_base64: body.image_base64, extracted, event_id: eventId });
+  if (eventId) {
+    const ev = await s.get<CalendarEvent>('events', eventId);
     if (ev) await s.update('events', ev.id, { attachment_ids: [...ev.attachment_ids, att.id] });
   }
   return c.json({ attachment_id: att.id, extracted, error });
@@ -376,7 +378,12 @@ app.post('/screenshots/:id/apply', async (c) => {
     await s.update('attachments', att.id, { event_id: event.id });
     return c.json({ event, message: `Добавил: ${x.title_ru}, ${relativeDay(toLocalDate(event.start_at))}` });
   }
-  const task = await createTask(s, { title: x.title_ru, due_date: x.deadline ?? x.date, notes: x.summary_ru + (x.amount ? `\nСумма: ${x.amount} ${x.currency ?? '₪'}` : ''), source: 'screenshot' });
+  const notes = [
+    x.action_ru, x.sender ? `От: ${x.sender}` : null, x.amount != null ? `Сумма: ${x.amount} ${x.currency ?? '₪'}` : null,
+    x.payment_ref ? `Номер для оплаты: ${x.payment_ref}` : null, x.translation_ru ? `\n${x.translation_ru}` : x.summary_ru,
+  ].filter(Boolean).join('\n');
+  const title = x.kind === 'bill' || x.kind === 'payment' ? `Оплатить: ${x.title_ru}${x.amount != null ? ` — ${x.amount} ${x.currency ?? '₪'}` : ''}` : x.title_ru;
+  const task = await createTask(s, { title, due_date: x.deadline ?? x.date, notes, source: 'screenshot' });
   return c.json({ task, message: `Добавил задачу: ${x.title_ru}` });
 });
 app.get('/attachments/:id', async (c) => {
