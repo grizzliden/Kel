@@ -28,18 +28,26 @@ export type BookResult =
 const BUSINESS = 'GASANBARBERSHOP';
 const ADDRESS = 'כיכר המייסדים 4, ראשון לציון';
 
-// Данные открытой части страницы на момент ручной проверки (до подключения живого режима).
+// Услуги со страницы Calmark (проверено 2026-12-02 с домашнего интернета).
+// Цены по мастерам известны только для мужской стрижки (Gasan 120 ₪, Misha 100 ₪);
+// для остального на странице указано «от» — используем как ориентир.
 const TEST_CATALOG: Omit<Catalog, 'url' | 'checked_at'> = {
   business: BUSINESS,
   address: ADDRESS,
   source: 'test',
   services: [
     { id: 'mens-cut', name: 'תספורת גבר', name_ru: 'Мужская стрижка', duration_min: 30 },
-    { id: 'cut-beard', name: 'תספורת + זקן', name_ru: 'Стрижка + борода', duration_min: 45 },
+    { id: 'cut-beard', name: 'תספורת + זקן', name_ru: 'Стрижка + борода', duration_min: 30 },
+    { id: 'scissors', name: 'תספורת מספריים', name_ru: 'Стрижка ножницами', duration_min: 40 },
+    { id: 'vip-long', name: 'VIP Signature Haircut', name_ru: 'VIP-стрижка (длинные волосы)', duration_min: 45 },
+    { id: 'kid', name: 'תספורת ילד', name_ru: 'Детская стрижка (до 8 лет)', duration_min: 30 },
+    { id: 'beard', name: 'סידור זקן', name_ru: 'Оформление бороды', duration_min: 30 },
+    { id: 'nose-wax', name: 'שעווה באף', name_ru: 'Воск: нос', duration_min: 10 },
+    { id: 'ear-wax', name: 'שעווה באוזניים', name_ru: 'Воск: уши', duration_min: 10 },
   ],
   masters: [
-    { id: 'gasan', name: 'Gasan', prices: { 'mens-cut': 120, 'cut-beard': 150 } },
-    { id: 'misha', name: 'Misha', prices: { 'mens-cut': 100, 'cut-beard': 130 } },
+    { id: 'gasan', name: 'Gasan', prices: { 'mens-cut': 120, 'cut-beard': 120, scissors: 150, 'vip-long': 150, kid: 120, beard: 50, 'nose-wax': 20, 'ear-wax': 20 } },
+    { id: 'misha', name: 'Misha', prices: { 'mens-cut': 100, 'cut-beard': 120, scissors: 150, 'vip-long': 150, kid: 120, beard: 50, 'nose-wax': 20, 'ear-wax': 20 } },
   ],
 };
 
@@ -51,7 +59,11 @@ export function resolveService(cat: Catalog, q?: string) {
   const s = (q ?? '').toLowerCase();
   return (
     cat.services.find((x) => x.id === s || x.name === q || x.name_ru.toLowerCase() === s) ??
-    cat.services.find((x) => s && (x.name_ru.toLowerCase().includes(s) || s.includes('бород') && x.id === 'cut-beard')) ??
+    cat.services.find((x) => s && (x.name_ru.toLowerCase().includes(s) || x.name.includes(q ?? '\u0000'))) ??
+    (s.includes('бород') && s.includes('стриж') ? cat.services.find((x) => x.id === 'cut-beard') : undefined) ??
+    (s.includes('бород') ? cat.services.find((x) => x.id === 'beard') : undefined) ??
+    (s.includes('дет') || s.includes('сын') ? cat.services.find((x) => x.id === 'kid') : undefined) ??
+    (s.includes('ножниц') ? cat.services.find((x) => x.id === 'scissors') : undefined) ??
     cat.services[0]
   );
 }

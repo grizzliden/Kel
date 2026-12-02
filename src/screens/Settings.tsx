@@ -69,7 +69,12 @@ export function SettingsScreen() {
           </label>
           <label className="field"><span>Услуга</span>
             <select value={s.calmark.service} onChange={(e) => upd('calmark', { ...s.calmark, service: e.target.value })}>
-              <option value="תספורת גבר">Мужская стрижка</option><option value="תספורת + זקן">Стрижка + борода</option>
+              <option value="תספורת גבר">Мужская стрижка · 30 мин</option>
+              <option value="תספורת + זקן">Стрижка + борода · 30 мин</option>
+              <option value="תספורת מספריים">Стрижка ножницами · 40 мин</option>
+              <option value="VIP Signature Haircut">VIP-стрижка · 45 мин</option>
+              <option value="סידור זקן">Оформление бороды · 30 мин</option>
+              <option value="תספורת ילד">Детская стрижка · 30 мин</option>
             </select>
           </label>
         </div>

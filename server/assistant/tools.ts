@@ -66,7 +66,7 @@ export const TOOL_DEFS: { name: string; description: string; input_schema: Schem
   {
     name: 'book_barber',
     description: 'Записаться к барберу через Calmark: ищет слот у мастера в день и диапазон, сверяет с календарём, записывает в пределах условий. Другой день/мастер/услуга — только через alt_date, если пользователь сам разрешил. Повторный запрос на тот же день не создаёт вторую запись.',
-    input_schema: { type: 'object', properties: { date, after: time('Не раньше'), before: time('Закончить до'), master: str('Мастер (по умолчанию из настроек, Gasan)'), service: str('Услуга (по умолчанию мужская стрижка)'), alt_date: str('Запасной день, если пользователь разрешил («если занято — воскресенье»)') }, required: ['date'] },
+    input_schema: { type: 'object', properties: { date, after: time('Не раньше'), before: time('Закончить до'), master: str('Мастер (по умолчанию из настроек, Gasan)'), service: str('Услуга по-русски: мужская стрижка (по умолчанию), стрижка + борода, стрижка ножницами, VIP-стрижка, оформление бороды, детская стрижка, воск'), alt_date: str('Запасной день, если пользователь разрешил («если занято — воскресенье»)') }, required: ['date'] },
   },
   {
     name: 'watch_barber',
