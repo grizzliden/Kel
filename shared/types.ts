@@ -100,6 +100,7 @@ export interface Settings {
   default_event_min: number;
   calmark: { url: string; master: string; service: string };
   call_price_limit: number | null;
+  city: string; // для времени шаббата и погоды
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -112,6 +113,7 @@ export const DEFAULT_SETTINGS: Settings = {
   default_event_min: 60,
   calmark: { url: 'https://calmark.io/p/sXfrs', master: 'Gasan', service: 'תספורת גבר' },
   call_price_limit: null,
+  city: 'Ришон-ле-Цион',
 };
 
 export interface ChatMessage {

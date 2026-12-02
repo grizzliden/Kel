@@ -5,6 +5,7 @@ import { dayBounds, humanDate, todayISODate, toLocalTime } from '../../shared/ti
 import { eventsOnDay, openTasks } from '../domain.js';
 import type { UserStore } from '../store/types.js';
 import { departure } from './travel.js';
+import { describeJewishDay, describeWeather, outlook } from '../integrations/local.js';
 
 export async function briefing(s: UserStore, date = todayISODate()) {
   const events = await eventsOnDay(s, date);
@@ -17,14 +18,19 @@ export async function briefing(s: UserStore, date = todayISODate()) {
   const nextWithPlace = events.find((e) => e.location && !e.all_day && Date.parse(e.start_at) > Date.now());
   const travel = nextWithPlace ? await departure(s, nextWithPlace) : null;
 
+  const settings = await s.getSettings();
+  const ol = await outlook(settings.city, date, 1).catch(() => ({ jewish: {} as Record<string, any>, weather: [] as any[], text: '' }));
+  const wx = ol.weather.find((w: any) => w.date === date);
+  const jd = (ol.jewish as Record<string, any>)[date];
   const lines: string[] = [];
+  if (wx || jd) lines.push([describeWeather(wx), describeJewishDay(jd)].filter(Boolean).join(' · '));
   lines.push(events.length ? `${humanDate(date)}: ${events.length} ${plural(events.length, 'событие', 'события', 'событий')}.` : `${humanDate(date)}: событий нет.`);
   for (const e of events) lines.push(`• ${e.all_day ? 'весь день' : toLocalTime(e.start_at)} — ${e.title}${e.status === 'pending' ? ' (не подтверждено)' : ''}`);
   if (travel && nextWithPlace) lines.push(`Выезжать на «${nextWithPlace.title}» в ${toLocalTime(travel.depart_at)} (в пути ~${travel.duration_min} мин + ${travel.buffer_min} на парковку${travel.mode === 'test' ? ', оценка' : ''}).`);
   if (dueToday.length) lines.push(`Сроки сегодня: ${dueToday.map((t) => t.title).join(', ')}.`);
   if (attention.length) lines.push(`Нужен ваш ответ: ${attention.map((e) => e.title).join('; ')}.`);
   else if (waiting.length) lines.push(`В работе: ${waiting.map((e) => e.title).join('; ')}.`);
-  return { date, events, dueToday, waiting, attention, travel, nextWithPlace: nextWithPlace ?? null, text: lines.join('\n') };
+  return { date, weather: wx ?? null, jewish: jd ?? null, events, dueToday, waiting, attention, travel, nextWithPlace: nextWithPlace ?? null, text: lines.join('\n') };
 }
 
 export function plural(n: number, one: string, few: string, many: string) {

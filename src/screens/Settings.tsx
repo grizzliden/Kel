@@ -55,6 +55,11 @@ export function SettingsScreen() {
       <SiriAndCalendar />
       <div className="card">
         <h2>Дорога</h2>
+        <label className="field"><span>Город (время шаббата и погода)</span>
+          <select value={s.city} onChange={(e) => upd('city', e.target.value)}>
+            {['Ришон-ле-Цион', 'Тель-Авив', 'Иерусалим', 'Холон', 'Бат-Ям', 'Ашдод', 'Нетания', 'Хайфа', 'Беэр-Шева', 'Петах-Тиква', 'Реховот'].map((c) => <option key={c}>{c}</option>)}
+          </select>
+        </label>
         <label className="field"><span>Домашний адрес</span><input value={s.home_address} onChange={(e) => upd('home_address', e.target.value)} placeholder="Для расчёта времени выезда" /></label>
         <label className="field"><span>Адрес работы</span><input value={s.work_address} onChange={(e) => upd('work_address', e.target.value)} /></label>
         <div className="grid2">

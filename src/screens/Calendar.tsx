@@ -14,6 +14,7 @@ export function CalendarScreen({ initialDate }: { initialDate?: string }) {
   const [view, setView] = useState<View>('day');
   const [sel, setSel] = useState(initialDate ?? today);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [jdays, setJdays] = useState<Record<string, { holidays: string[]; candles: string | null; havdalah: string | null; closed: boolean }>>({});
 
   const range = useMemo(() => {
     if (view === 'day') return [sel, sel];
@@ -25,6 +26,7 @@ export function CalendarScreen({ initialDate }: { initialDate?: string }) {
     const from = dayBounds(range[0]).from;
     const to = dayBounds(range[1]).to;
     api<{ events: CalendarEvent[] }>(`/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).then((r) => setEvents(r.events)).catch(() => {});
+    api<{ days: typeof jdays }>(`/local?from=${range[0]}&to=${range[1]}`).then((r) => setJdays(r.days ?? {})).catch(() => {});
   }, [range[0], range[1], version]);
 
   const byDay = useMemo(() => {
@@ -56,6 +58,7 @@ export function CalendarScreen({ initialDate }: { initialDate?: string }) {
       </div>
       {sel !== today && <button className="chip" style={{ border: 'none', margin: '2px 0 6px' }} onClick={() => setSel(today)}>Сегодня</button>}
 
+      {view === 'day' && <DayNote j={jdays[sel]} />}
       {view === 'day' && <DayView date={sel} events={byDay.get(sel) ?? []} onPick={setSel} />}
       {view === 'week' && (
         <div>
@@ -64,6 +67,7 @@ export function CalendarScreen({ initialDate }: { initialDate?: string }) {
               <h2 style={{ display: 'flex', justifyContent: 'space-between', color: d === today ? 'var(--accent)' : undefined }} onClick={() => { setSel(d); setView('day'); }} role="button">
                 <span>{humanDate(d)}</span>{d === today && <span>сегодня</span>}
               </h2>
+              <DayNote j={jdays[d]} compact />
               {(byDay.get(d) ?? []).map((e) => <EventRow key={e.id} ev={e} />)}
               {!(byDay.get(d) ?? []).length && <div className="sub">—</div>}
             </div>
@@ -79,13 +83,14 @@ export function CalendarScreen({ initialDate }: { initialDate?: string }) {
               return (
                 <button key={d} className={`${d.slice(5, 7) !== sel.slice(5, 7) ? 'out' : ''} ${d === sel ? 'sel' : ''} ${d === today ? 'today' : ''}`} onClick={() => setSel(d)} aria-label={humanDate(d)}>
                   <span>{Number(d.slice(8))}</span>
-                  <span className="dots">{evs.slice(0, 4).map((e) => <i key={e.id} className={e.kind === 'shift' ? 'shift' : ''} />)}</span>
+                  <span className="dots">{evs.slice(0, 4).map((e) => <i key={e.id} className={e.kind === 'shift' ? 'shift' : ''} />)}{jdays[d]?.holidays.length || jdays[d]?.candles ? <i className="hol" /> : null}</span>
                 </button>
               );
             })}
           </div>
           <div className="card">
             <h2>{humanDate(sel)}</h2>
+            <DayNote j={jdays[sel]} compact />
             {(byDay.get(sel) ?? []).map((e) => <EventRow key={e.id} ev={e} />)}
             {!(byDay.get(sel) ?? []).length && <p className="empty">Нет событий</p>}
           </div>
@@ -142,5 +147,19 @@ function DayView({ date, events, onPick }: { date: string; events: CalendarEvent
         })}
       </div>
     </>
+  );
+}
+
+function DayNote({ j, compact }: { j?: { holidays: string[]; candles: string | null; havdalah: string | null; closed: boolean }; compact?: boolean }) {
+  if (!j || (!j.holidays.length && !j.candles && !j.havdalah && !j.closed)) return null;
+  const parts = [
+    ...j.holidays,
+    j.candles ? `🕯 свечи ${j.candles}` : '',
+    j.havdalah ? `исход ${j.havdalah}` : '',
+  ].filter(Boolean);
+  return (
+    <div className="sub" style={{ fontSize: compact ? 13 : 14, margin: compact ? '0 0 4px' : '0 0 8px', color: j.closed ? 'var(--warn)' : undefined }}>
+      {parts.join(' · ')}{j.closed ? (parts.length ? ' · ' : '') + 'большинство мест закрыто' : ''}
+    </div>
   );
 }

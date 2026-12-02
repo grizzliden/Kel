@@ -9,6 +9,7 @@ import { dayBounds } from '../../shared/time.js';
 import type { UserStore } from '../store/types.js';
 import type { Tier } from './router.js';
 import { runTool, TOOL_DEFS } from './tools.js';
+import { outlook } from '../integrations/local.js';
 
 const SYSTEM = `Ты — личный голосовой помощник пользователя, живущего в Израиле. Общаешься по-русски, коротко и по делу: ответ будет озвучен, поэтому 1–3 предложения, без списков-простыней и без markdown. С израильскими компаниями помощник звонит и говорит на иврите (это делает инструмент call_business).
 
@@ -29,7 +30,7 @@ const SYSTEM = `Ты — личный голосовой помощник пол
 - Говори человеческим языком: без технических слов (API, сервер, ключ, инструмент, режим handoff, JSON). Объясняй, что сделать, а не как устроено.
 - Не повторяй одно и то же в разных ответах: если поручение уже открыто, просто напомни, что нужен его шаг в «Поручениях».`;
 
-function contextBlock(settings: Settings, upcoming: string[]) {
+function contextBlock(settings: Settings, upcoming: string[], outlookText = '') {
   const n = now();
   const today = todayISODate(n);
   const week = Array.from({ length: 8 }, (_, i) => addDays(today, i)).map((d) => `${WEEKDAYS_FULL[new Date(d + 'T12:00:00Z').getUTCDay()]} ${d}`).join('; ');
@@ -38,7 +39,8 @@ function contextBlock(settings: Settings, upcoming: string[]) {
 Ближайшие дни: ${week}.
 Тебя зовут «${settings.assistant_name}». Пользователя зовут ${settings.owner_name || 'пользователь'}.
 Барбер по умолчанию: ${settings.calmark.master}, услуга «${settings.calmark.service}».
-${settings.call_price_limit ? `Лимит цены по умолчанию для звонков: ${settings.call_price_limit} ₪.\n` : ''}Ближайшие события (7 дней): ${upcoming.length ? upcoming.join('; ') : 'нет'}.`;
+${settings.call_price_limit ? `Лимит цены по умолчанию для звонков: ${settings.call_price_limit} ₪.\n` : ''}Ближайшие события (7 дней): ${upcoming.length ? upcoming.join('; ') : 'нет'}.
+${outlookText ? `Шаббат, праздники и погода (${settings.city}):\n${outlookText}\nНе назначай встречи с фирмами на шаббат и йом тов; в пятницу и канун праздника учитывай короткий день.` : ''}`;
 }
 
 export async function runClaude(s: UserStore, text: string, history: ChatMessage[], tier: Tier = 'hard') {
@@ -55,7 +57,8 @@ export async function runClaude(s: UserStore, text: string, history: ChatMessage
   }
   if (messages[0]?.role === 'assistant') messages.shift();
   if (messages.length && messages[messages.length - 1].role === 'user') messages.pop();
-  messages.push({ role: 'user', content: [{ type: 'text', text: contextBlock(settings, upcoming) }, { type: 'text', text }] });
+  const ol = await outlook(settings.city, today).catch(() => ({ text: '' }));
+  messages.push({ role: 'user', content: [{ type: 'text', text: contextBlock(settings, upcoming, ol.text) }, { type: 'text', text }] });
 
   const tools = TOOL_DEFS.map((t, i) => (i === TOOL_DEFS.length - 1 ? { ...t, cache_control: { type: 'ephemeral' as const } } : t));
   const actions: AssistantAction[] = [];

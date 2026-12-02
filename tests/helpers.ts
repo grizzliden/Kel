@@ -6,6 +6,7 @@ import { setStore } from '../server/storeInstance.js';
 export const NOW = new Date('2026-12-01T08:00:00Z');
 
 export function freshStore(userId = 'u1') {
+  process.env.KEL_OFFLINE = '1';
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   const f = createFileStore(null);

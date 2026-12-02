@@ -3,7 +3,8 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Attachment, CalendarEvent, Errand, Task } from '../shared/types.js';
 import { DEFAULT_SETTINGS } from '../shared/types.js';
-import { relativeDay, toLocalDate, toLocalTime } from '../shared/time.js';
+import { addDays, relativeDay, todayISODate, toLocalDate, toLocalTime } from '../shared/time.js';
+import { jewishDays, PLACES, placeFor, safe, weather } from './integrations/local.js';
 import { notify, vapid } from './push.js';
 import { sendReminders } from './reminders.js';
 import { issueToken, storeForToken } from './tokens.js';
@@ -240,6 +241,7 @@ const SettingsSchema = z.object({
   default_event_min: z.number().int().min(5).max(600),
   calmark: z.object({ url: z.string().url().max(300), master: z.string().max(60), service: z.string().max(100) }),
   call_price_limit: z.number().min(0).max(100000).nullable(),
+  city: z.string().max(60),
 });
 
 app.put('/settings', async (c) => {
@@ -344,6 +346,15 @@ app.get('/travel/:eventId', async (c) => {
   const ev = await getEvent(s, c.req.param('eventId'));
   if (!ev) return c.json({ error: 'Не найдено' }, 404);
   return c.json({ travel: await departure(s, ev) });
+});
+app.get('/local', async (c) => {
+  const s = c.get('store');
+  const settings = await s.getSettings();
+  const place = placeFor(settings.city);
+  const from = DATE.parse(c.req.query('from') ?? todayISODate());
+  const to = DATE.parse(c.req.query('to') ?? addDays(from, 7));
+  const [days, wx] = await Promise.all([safe(jewishDays(from, to, place), {}), safe(weather(place), [])]);
+  return c.json({ place: place.name, days, weather: wx, places: PLACES.map((p) => p.name) });
 });
 app.get('/along', async (c) => {
   const r = await alongTheWay(c.get('store'), DATE.parse(c.req.query('date')));

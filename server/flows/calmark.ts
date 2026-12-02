@@ -6,6 +6,7 @@ import { book, catalog, findSlots, resolveMaster, resolveService, type CalmarkMa
 import type { UserStore } from '../store/types.js';
 import { config } from '../config.js';
 import { notify } from '../push.js';
+import { jewishDays, placeFor, safe } from '../integrations/local.js';
 
 export interface BarberRequest {
   date: string;
@@ -82,7 +83,10 @@ export async function requestBarber(s: UserStore, req: BarberRequest) {
     // Подсказка: когда вы свободны в нужный день (с учётом длительности услуги)
     const free = (await freeTime(s, req.date, req.after ?? '08:00', req.before ?? '21:00', c.service.duration_min))
       .map((w) => `${w.start}–${w.end}`);
-    const freeTxt = free.length ? `Вы свободны ${inDay(req.date)}: ${free.join(', ')}.` : `${cap(inDay(req.date))} в этом промежутке у вас всё занято.`;
+    const settings = await s.getSettings();
+    const jd = (await safe(jewishDays(req.date, req.date, placeFor(settings.city)), {} as Record<string, any>))[req.date];
+    const dayWarn = jd?.closed ? ` Внимание: ${inDay(req.date)} ${jd.holidays.length ? jd.holidays.join(', ') : 'шаббат'} — барбершоп, скорее всего, закрыт.` : jd?.shortDay ? ` ${cap(inDay(req.date))} короткий день${jd.candles ? ` (свечи в ${jd.candles})` : ''} — ищите время пораньше.` : '';
+    const freeTxt = (free.length ? `Вы свободны ${inDay(req.date)}: ${free.join(', ')}.` : `${cap(inDay(req.date))} в этом промежутке у вас всё занято.`) + dayWarn;
     const e = await updateErrand(s, errand.id, {
       status: 'needs_user_action', handoff_url: r.url,
       result: {

@@ -7,6 +7,8 @@ import { IconGear, IconPlus } from '../components/Icons';
 import { api, patch } from '../lib/api';
 
 interface Today {
+  weather: null | { icon: string; tmin: number; tmax: number; text: string; rain: number };
+  jewish: null | { holidays: string[]; candles: string | null; havdalah: string | null; closed: boolean; shortDay: boolean };
   text: string; events: CalendarEvent[]; dueToday: Task[]; waiting: Errand[]; attention: Errand[];
   travel: null | { depart_at: string; duration_min: number; buffer_min: number; computed_at: string; mode: 'live' | 'test' };
   nextWithPlace: CalendarEvent | null;
@@ -36,6 +38,14 @@ export function TodayScreen() {
         <div>
           <h1>Сегодня</h1>
           <div className="sub">{humanDate(today)}</div>
+          {(d?.weather || d?.jewish) && (
+            <div className="sub" style={{ fontSize: 14 }}>
+              {d.weather && <span>{d.weather.icon} {d.weather.tmin}–{d.weather.tmax}°{d.weather.rain >= 40 ? ` · дождь ${d.weather.rain}%` : ''}</span>}
+              {d.jewish?.holidays.length ? <span> · {d.jewish.holidays.join(', ')}</span> : null}
+              {d.jewish?.candles && <span> · 🕯 {d.jewish.candles}</span>}
+              {d.jewish?.havdalah && <span> · исход {d.jewish.havdalah}</span>}
+            </div>
+          )}
         </div>
         <button className="icon-btn" aria-label="Настройки" onClick={() => goto('settings')}><IconGear /></button>
       </div>
