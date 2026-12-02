@@ -34,6 +34,8 @@ export interface StoreFactory {
   dueReminders(nowISO: string): Promise<{ user_id: string; id: string }[]>;
   /** Все серии повторов с напоминанием (для всех пользователей). До миграции 0004 — пусто. */
   recurringWithReminders(): Promise<any[]>;
+  /** Пользователи, у которых включены push-уведомления. */
+  pushUsers(): Promise<string[]>;
   /** Владелец личного ключа (Siri / календарь) по хэшу. */
   tokenOwner(hash: string): Promise<{ id: string; user_id: string; scope: string } | null>;
   /** Служебные секреты сервера (VAPID). */

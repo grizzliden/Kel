@@ -94,6 +94,9 @@ export function createFileStore(file: string | null): StoreFactory {
         .filter((e) => { const st = Date.parse(e.start_at); return st > now - 15 * 60000 && st - e.reminder_min * 60000 <= now; })
         .map((e) => ({ user_id: e.user_id, id: e.id }));
     },
+    async pushUsers() {
+      return [...new Set(db.push_subs.map((x) => x.user_id as string))];
+    },
     async tokenOwner(hash) {
       const t = db.api_tokens.find((x) => x.token_hash === hash);
       return t ? { id: t.id, user_id: t.user_id, scope: t.scope } : null;

@@ -101,6 +101,9 @@ export interface Settings {
   calmark: { url: string; master: string; service: string };
   call_price_limit: number | null;
   city: string; // для времени шаббата и погоды
+  briefing_push: boolean; // утренняя сводка уведомлением
+  briefing_time: string; // HH:mm
+  weekly_review: boolean; // обзор недели по воскресеньям
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -114,6 +117,9 @@ export const DEFAULT_SETTINGS: Settings = {
   calmark: { url: 'https://calmark.io/p/sXfrs', master: 'Gasan', service: 'תספורת גבר' },
   call_price_limit: null,
   city: 'Ришон-ле-Цион',
+  briefing_push: true,
+  briefing_time: '07:30',
+  weekly_review: true,
 };
 
 export interface ChatMessage {

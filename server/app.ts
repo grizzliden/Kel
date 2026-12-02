@@ -7,6 +7,7 @@ import { addDays, relativeDay, todayISODate, toLocalDate, toLocalTime } from '..
 import { jewishDays, PLACES, placeFor, safe, weather } from './integrations/local.js';
 import { notify, vapid } from './push.js';
 import { sendReminders } from './reminders.js';
+import { sendBriefings } from './flows/morning.js';
 import { issueToken, storeForToken } from './tokens.js';
 import { buildIcal } from './ical.js';
 import { handleMessage, recentHistory } from './assistant/index.js';
@@ -151,6 +152,7 @@ export async function tick() {
   let reminders = 0;
   try {
     reminders = await sendReminders(nowISO);
+    reminders += await sendBriefings(nowISO);
   } catch (e: any) {
     console.error('reminders:', e.message); // напр., миграция 0003 ещё не применена
   }
@@ -242,6 +244,9 @@ const SettingsSchema = z.object({
   calmark: z.object({ url: z.string().url().max(300), master: z.string().max(60), service: z.string().max(100) }),
   call_price_limit: z.number().min(0).max(100000).nullable(),
   city: z.string().max(60),
+  briefing_push: z.boolean(),
+  briefing_time: TIME,
+  weekly_review: z.boolean(),
 });
 
 app.put('/settings', async (c) => {

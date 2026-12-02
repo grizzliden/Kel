@@ -54,6 +54,12 @@ export function SettingsScreen() {
       </div>
       <SiriAndCalendar />
       <div className="card">
+        <h2>Утренняя сводка</h2>
+        <label className="row"><span className="main">Присылать уведомлением</span><input type="checkbox" checked={s.briefing_push} onChange={(e) => upd('briefing_push', e.target.checked)} style={{ width: 24, height: 24 }} /></label>
+        {s.briefing_push && <label className="field"><span>Во сколько</span><input type="time" value={s.briefing_time} onChange={(e) => upd('briefing_time', e.target.value)} /></label>}
+        <label className="row"><span className="main">Обзор недели по воскресеньям</span><input type="checkbox" checked={s.weekly_review} onChange={(e) => upd('weekly_review', e.target.checked)} style={{ width: 24, height: 24 }} /></label>
+      </div>
+      <div className="card">
         <h2>Дорога</h2>
         <label className="field"><span>Город (время шаббата и погода)</span>
           <select value={s.city} onChange={(e) => upd('city', e.target.value)}>

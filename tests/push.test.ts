@@ -46,6 +46,7 @@ describe('push-напоминания', () => {
     vi.useRealTimers(); // реальные сетевые вызовы
     const now = Date.now();
     await s.insert('push_subs', { endpoint, keys: fakeSubKeys(), device: 'test' });
+    await s.saveSettings({ ...(await s.getSettings()), briefing_push: false });
     const start = new Date(now + 20 * 60000);
     const hhmm = start.toLocaleTimeString('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' });
     const date = start.toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
@@ -80,5 +81,24 @@ describe('push-напоминания', () => {
     const t = await (await app.request('/api/push/test', { method: 'POST', headers: h, body: '{}' })).json();
     expect(t.delivered).toBe(1);
     expect(getStore().kind).toBe('memory');
+  });
+});
+
+describe('утренняя сводка', () => {
+  it('приходит один раз в выбранное время, по воскресеньям — ещё обзор недели', async () => {
+    const { sendBriefings } = await import('../server/flows/morning.js');
+    const { s } = freshStore('u-brief');
+    vi.setSystemTime(new Date('2026-12-06T05:35:00Z')); // вс 07:35 по Израилю
+    await s.insert('push_subs', { endpoint, keys: fakeSubKeys(), device: 't' });
+    await createEvent(s, { title: 'Врач', date: '2026-12-06', start_time: '10:00' });
+    vi.useRealTimers(); vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true }); vi.setSystemTime(new Date('2026-12-06T05:35:00Z'));
+    received = [];
+    expect(await sendBriefings(new Date().toISOString())).toBe(2);
+    expect(await sendBriefings(new Date().toISOString())).toBe(0);
+    vi.setSystemTime(new Date('2026-12-07T04:00:00Z')); // пн 06:00 — ещё рано
+    expect(await sendBriefings(new Date().toISOString())).toBe(0);
+    const { morningText } = await import('../server/flows/morning.js');
+    vi.setSystemTime(new Date('2026-12-06T05:35:00Z'));
+    expect(await morningText(s, '2026-12-06')).toContain('10:00 Врач');
   });
 });
