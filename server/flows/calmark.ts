@@ -26,6 +26,7 @@ async function ctx(s: UserStore, req: Pick<BarberRequest, 'master' | 'service'>)
   return { s, url: settings.calmark.url, master, service, price: master.prices[service.id] };
 }
 
+const HE_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 const mode = () => (config.calmarkMode === 'test' ? 'test' : 'live') as 'test' | 'live';
 
@@ -84,7 +85,17 @@ export async function requestBarber(s: UserStore, req: BarberRequest) {
     const freeTxt = free.length ? `Вы свободны ${inDay(req.date)}: ${free.join(', ')}.` : `${cap(inDay(req.date))} в этом промежутке у вас всё занято.`;
     const e = await updateErrand(s, errand.id, {
       status: 'needs_user_action', handoff_url: r.url,
-      result: { ...errand.result, free_windows: free },
+      result: {
+        ...errand.result,
+        free_windows: free,
+        // Шпаргалка для страницы Calmark: те же надписи, что на их экранах
+        cheat: {
+          service_he: c.service.name, service_ru: c.service.name_ru, duration_min: c.service.duration_min,
+          master: c.master.name, price: c.price ?? null,
+          date: req.date, day_he: HE_DAYS[dowSun(req.date)], day_num: Number(req.date.slice(8)),
+          free,
+        },
+      },
       question: `${freeTxt} ${r.reason}. Шаги: ${r.steps.join(' → ')}`,
       options: [
         { id: 'booked_confirmed', label: 'Я записался, Calmark подтвердил', payload: { date: req.date } },

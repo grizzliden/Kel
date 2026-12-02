@@ -66,7 +66,19 @@ function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
           {e.mode === 'test' && <ModeChip mode="test" />}
         </div>
       </div>
-      {e.question && <p className={`q ${e.status === 'slot_found' ? 'found' : ''}`}>{e.question}</p>}
+      {e.result?.cheat && e.status === 'needs_user_action' ? (
+        <div className="cheat">
+          <div className="sub" style={{ fontSize: 13, marginBottom: 6 }}>На странице Calmark нажмите по порядку:</div>
+          <ol>
+            <li><b dir="rtl">{e.result.cheat.service_he}</b> <span className="sub">· {e.result.cheat.service_ru}, {e.result.cheat.duration_min} мин</span> → <b dir="rtl">המשך</b></li>
+            <li><b>{e.result.cheat.master}</b>{e.result.cheat.price ? <span className="sub"> · {e.result.cheat.price} ₪</span> : null}</li>
+            <li><b className="tnum">{e.result.cheat.day_num}</b> <span className="sub">(<span dir="rtl">יום {e.result.cheat.day_he}</span> · {relativeDay(e.result.cheat.date)})</span></li>
+            <li>Время: {e.result.cheat.free.length
+              ? <b className="tnum">{e.result.cheat.free.join(', ')}</b>
+              : <span className="overdue">в календаре всё занято</span>} <span className="sub">— тут вы свободны</span></li>
+          </ol>
+        </div>
+      ) : e.question && <p className={`q ${e.status === 'slot_found' ? 'found' : ''}`}>{e.question}</p>}
       {e.summary && <p className="sum">{e.summary}</p>}
       {(!!e.options.length || e.handoff_url) && (
         <div className="btns">

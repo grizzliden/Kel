@@ -186,3 +186,7 @@ summary { cursor: pointer; color: var(--muted); font-size: 14px; min-height: 32p
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabbar) + var(--safe-b) + 96px); z-index: 60; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 14px; max-width: 90vw; font-size: 15px; }
 .login { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; padding: 24px; max-width: 420px; margin: 0 auto; }
 .login h1 { font-size: 34px; margin: 0 0 6px; }
+
+.cheat { margin: 8px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--info-soft); }
+.cheat ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 17px; }
+.cheat b { font-size: 18px; }
