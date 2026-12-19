@@ -55,9 +55,10 @@ export interface Task {
   updated_at: string;
 }
 
-export type ErrandType = 'calmark_booking' | 'calmark_watch' | 'call' | 'research' | 'generic';
+export type ErrandType = 'calmark_booking' | 'calmark_watch' | 'call' | 'research' | 'message' | 'generic';
 
 export type ErrandStatus =
+  | 'scheduled' // Запланировано на время
   | 'working' // Помощник работает
   | 'searching' // Ищу время
   | 'needs_confirmation' // Нужно подтверждение от меня
@@ -71,7 +72,7 @@ export type ErrandStatus =
   | 'cancelled';
 
 export interface ErrandLogEntry { at: string; text: string }
-export interface SourceRef { url?: string; title: string; note?: string; kind: 'web' | 'phone' | 'calmark' | 'screenshot' }
+export interface SourceRef { url?: string; title: string; note?: string; kind: 'web' | 'phone' | 'calmark' | 'screenshot' | 'whatsapp' }
 
 export interface Errand {
   id: string;
@@ -197,6 +198,7 @@ export interface AssistantReply {
 }
 
 export const ERRAND_STATUS_LABEL: Record<ErrandStatus, string> = {
+  scheduled: 'Запланировано',
   working: 'В работе',
   searching: 'Ищу время',
   needs_confirmation: 'Нужно подтверждение',
@@ -211,4 +213,4 @@ export const ERRAND_STATUS_LABEL: Record<ErrandStatus, string> = {
 };
 
 export const ATTENTION_STATUSES: ErrandStatus[] = ['needs_confirmation', 'needs_user_action', 'slot_found'];
-export const ACTIVE_STATUSES: ErrandStatus[] = ['working', 'searching', 'submitted', ...ATTENTION_STATUSES];
+export const ACTIVE_STATUSES: ErrandStatus[] = ['scheduled', 'working', 'searching', 'submitted', ...ATTENTION_STATUSES];

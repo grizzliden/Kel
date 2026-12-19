@@ -18,6 +18,7 @@ import { markShift, partnerSchedule } from '../partner.js';
 import { extractRecipe, recipeToShopping, saveRecipe } from '../flows/recipes.js';
 import { searchRecipes, type Recipe } from '../../shared/recipes.js';
 import { saveWish } from '../flows/wishes.js';
+import { messageAction, messageReply, prepareMessage } from '../flows/messages.js';
 import { CATEGORY_LABEL, type Wish } from '../../shared/wishes.js';
 
 type Schema = Anthropic.Tool['input_schema'];
@@ -155,6 +156,22 @@ export const TOOL_DEFS: { name: string; description: string; input_schema: Schem
   },
   { name: 'find_wishes', description: 'Список «Хочу»: что посмотреть/куда сходить/что послушать. «Что посмотреть вечером?» — category movie/series, status want; учти длительность и настроение и предложи 1–3 варианта.', input_schema: { type: 'object', properties: { category: { type: 'string', enum: ['movie', 'series', 'restaurant', 'place', 'music', 'other'] }, status: { type: 'string', enum: ['want', 'done'] }, query: str('Слова для поиска') } } },
   { name: 'mark_wish', description: 'Отметить в «Хочу»: посмотрели/сходили (status done) и оценка 1–5.', input_schema: { type: 'object', properties: { wish_id: str('id'), status: { type: 'string', enum: ['want', 'done'] }, rating: { type: 'integer' } }, required: ['wish_id'] } },
+  {
+    name: 'prepare_whatsapp',
+    description: 'Подготовить сообщение в WhatsApp человеку или компании: ты пишешь текст на иврите (вежливо, коротко, по делу, от первого лица пользователя) и перевод на русский; указываешь, когда отправить (компаниям — в рабочее время; шаббат и праздники сервер перенесёт сам). Пользователь отправит сам одним тапом. Номер — если известен (найди через web_research, если нужен номер компании).',
+    input_schema: { type: 'object', properties: {
+      to_name: str('Кому: имя или компания'), phone: str('Номер WhatsApp, если известен'), text_he: str('Текст сообщения на иврите'), text_ru: str('Перевод на русский'),
+      purpose_ru: str('Что хотим узнать/сделать'), send_date: date, send_time: time('Когда отправить, HH:mm'),
+    }, required: ['to_name', 'text_he', 'text_ru'] },
+  },
+  {
+    name: 'whatsapp_reply',
+    description: 'Пользователь вставил ответ из WhatsApp по открытой переписке: переведи его, кратко подведи итог и, если нужно, напиши следующий ответ на иврите (с переводом). done=true, если вопрос решён.',
+    input_schema: { type: 'object', properties: {
+      errand_id: str('id переписки'), their_he: str('Ответ как есть'), their_ru: str('Перевод ответа'), summary_ru: str('Итог по-русски: что узнали/договорились'),
+      next_he: str('Следующее сообщение на иврите (если нужно)'), next_ru: str('Его перевод'), done: { type: 'boolean' },
+    }, required: ['errand_id', 'their_he', 'their_ru'] },
+  },
   { name: 'shift_mark', description: 'Пользователь начал или закончил работу («я закончила», «начал смену»). Отмечает смену и сообщает партнёру (если пара и разрешено).', input_schema: { type: 'object', properties: { status: { type: 'string', enum: ['started', 'finished'] } }, required: ['status'] } },
   { name: 'partner_schedule', description: 'Смены партнёра (девушки/парня) за период и последняя отметка «начала/закончила». Для «когда она заканчивает?», «когда могу приехать?».', input_schema: { type: 'object', properties: { date_from: date, date_to: str('Последний день включительно, YYYY-MM-DD') }, required: ['date_from'] } },
   { name: 'find_errands', description: 'Поручения и их итоги: что сказали по телефону, что нашли. Для «что мне сказали в сервисе…».', input_schema: { type: 'object', properties: { query: str('Слова для поиска (необязательно)') } } },
@@ -333,6 +350,16 @@ export async function runTool(s: UserStore, name: string, input: any): Promise<T
         actions.push({ type: 'task_updated', id: w.id, label: `${w.title}: ${w.status === 'done' ? 'было ✓' : 'хочу'}${w.my_rating ? ` · ${'★'.repeat(w.my_rating)}` : ''}` });
         return ok({ updated: w.title });
       }
+      case 'prepare_whatsapp': {
+        const r = await prepareMessage(s, input);
+        actions.push({ type: 'errand_created', id: r.errand.id, label: r.errand.title });
+        return ok({ message: r.message, errand_id: r.errand.id });
+      }
+      case 'whatsapp_reply': {
+        const r = await messageReply(s, input);
+        actions.push({ type: 'errand_updated', id: r.errand.id, label: `${r.errand.title}: ${r.errand.status === 'done' ? 'готово' : 'ответ получен'}` });
+        return ok({ status: r.errand.status, has_next: !!r.errand.result?.draft });
+      }
       case 'shift_mark': {
         const r = await markShift(s, input.status === 'started' ? 'started' : 'finished');
         actions.push({ type: 'event_updated', id: r.event?.id ?? 'shift', label: `${input.status === 'started' ? 'Начало' : 'Конец'} смены в ${toLocalTime(r.at)}${r.notified ? ' · партнёру отправлено' : ''}` });
@@ -377,6 +404,7 @@ export async function runTool(s: UserStore, name: string, input: any): Promise<T
 export async function errandAction(s: UserStore, e: Errand, optionId: string, extra: { time?: string | null } = {}): Promise<{ errand: Errand; message: string }> {
   if (e.type === 'calmark_booking') return barberAction(s, e, optionId, extra);
   if (e.type === 'calmark_watch') return watchAction(s, e, optionId);
+  if (e.type === 'message') return messageAction(s, e, optionId);
   if (e.type === 'call') {
     const r = await callAction(s, e, optionId);
     return { errand: r.errand, message: r.message };

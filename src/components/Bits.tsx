@@ -10,7 +10,7 @@ export function ModeChip({ mode }: { mode: IntegrationMode | 'live' | 'test' }) 
 }
 
 const STATUS_CLASS: Record<Errand['status'], string> = {
-  working: 'info', searching: 'info', needs_confirmation: 'warn', needs_user_action: 'warn', submitted: 'info',
+  scheduled: 'info', working: 'info', searching: 'info', needs_confirmation: 'warn', needs_user_action: 'warn', submitted: 'info',
   slot_found: 'info', confirmed: 'ok', done: 'ok', no_answer: 'warn', failed: 'warn', cancelled: '',
 };
 

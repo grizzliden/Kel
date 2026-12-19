@@ -17,6 +17,7 @@ import { syncVehicleTasks } from './vehicles.js';
 import { acceptInvite, createInvite, markShift, partnerSchedule, unpair } from './partner.js';
 import { extractRecipe, recipeToShopping, saveRecipe } from './flows/recipes.js';
 import { ingestScreenshot, saveWish } from './flows/wishes.js';
+import { messageDue } from './flows/messages.js';
 import { CATEGORY_LABEL, type Wish } from '../shared/wishes.js';
 import { searchRecipes, type Recipe } from '../shared/recipes.js';
 import { handleMessage, recentHistory } from './assistant/index.js';
@@ -237,6 +238,7 @@ export async function tick() {
     const s = getStore().service(d.user_id);
     const e = await s.get<Errand>('errands', d.id);
     if (e?.type === 'calmark_watch') { await checkWatch(s, e); n++; }
+    else if (e?.type === 'message') { await messageDue(s, e); n++; }
     else if (e) await s.update('errands', e.id, { next_check_at: null });
   }
   return n;

@@ -28,7 +28,7 @@ export function ErrandsScreen({ focusId }: { focusId?: string }) {
   );
 }
 
-const TYPE_LABEL: Record<Errand['type'], string> = { calmark_booking: 'Calmark', calmark_watch: 'Поймай окошко', call: 'Звонок', research: 'Проверка', generic: 'Поручение' };
+const TYPE_LABEL: Record<Errand['type'], string> = { calmark_booking: 'Calmark', calmark_watch: 'Поймай окошко', call: 'Звонок', research: 'Проверка', message: 'WhatsApp', generic: 'Поручение' };
 
 function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
   const { refresh, toast, goto, settings } = useApp();
@@ -67,6 +67,9 @@ function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
           {e.mode === 'test' && <ModeChip mode="test" />}
         </div>
       </div>
+      {e.type === 'message' && (
+        <MessageThread e={e} />
+      )}
       {e.result?.cheat && e.status === 'needs_user_action' ? (
         <div className="cheat">
           <div className="sub" style={{ fontSize: 13, marginBottom: 6 }}>На странице Calmark нажмите по порядку:</div>
@@ -83,7 +86,7 @@ function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
       {e.summary && <p className="sum">{e.summary}</p>}
       {(!!e.options.length || e.handoff_url) && (
         <div className="btns">
-          {safeHref(e.handoff_url) && <a className={`btn ${e.status === 'needs_user_action' ? 'primary' : ''}`} href={safeHref(e.handoff_url)} target="_blank" rel="noopener noreferrer">Открыть Calmark</a>}
+          {e.type !== 'message' && safeHref(e.handoff_url) && <a className={`btn ${e.status === 'needs_user_action' ? 'primary' : ''}`} href={safeHref(e.handoff_url)} target="_blank" rel="noopener noreferrer">Открыть Calmark</a>}
           {e.options.map((o, i) => <button key={o.id} className={`btn ${e.status !== 'needs_user_action' && i === 0 ? 'primary' : ''}`} disabled={busy} onClick={() => reply(o.id)}>{o.label}</button>)}
           {canCancel && <button className="btn danger" disabled={busy} onClick={() => reply('cancel')}>Отменить</button>}
         </div>
@@ -117,6 +120,35 @@ function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
         <summary>Журнал</summary>
         <ul className="log">{e.log.map((l, i) => <li key={i}>{toLocalTime(l.at)} — {l.text}</li>)}</ul>
       </details>
+    </div>
+  );
+}
+
+function MessageThread({ e }: { e: Errand }) {
+  const { toast } = useApp();
+  const thread: { who: string; he: string; ru: string; at: string }[] = e.result?.thread ?? [];
+  const draft: { he: string; ru: string } | null = e.result?.draft ?? null;
+  return (
+    <div style={{ marginTop: 8 }}>
+      {e.status === 'scheduled' && e.next_check_at && <p className="sub">Напомню {relativeDay(toLocalDate(e.next_check_at))} в {toLocalTime(e.next_check_at)}</p>}
+      {thread.map((m, i) => (
+        <div key={i} className={`msg ${m.who === 'me' ? 'user' : 'assistant'}`} style={{ maxWidth: '100%', margin: '6px 0' }}>
+          <div dir="rtl" style={{ textAlign: 'right' }}>{m.he}</div>
+          <div className="sub" style={{ fontSize: 13, color: 'inherit', opacity: 0.8 }}>{m.ru}</div>
+        </div>
+      ))}
+      {draft && (
+        <div className="cheat">
+          <div className="sub" style={{ fontSize: 13 }}>Текст для отправки:</div>
+          <p dir="rtl" style={{ textAlign: 'right', fontSize: 18, margin: '6px 0' }}>{draft.he}</p>
+          <p className="sub" style={{ margin: 0 }}>{draft.ru}</p>
+          <div className="btns">
+            {safeHref(e.handoff_url) && <a className="btn primary" href={safeHref(e.handoff_url)} target="_blank" rel="noopener noreferrer">Открыть WhatsApp</a>}
+            <button className="btn" onClick={async () => { try { await navigator.clipboard.writeText(draft.he); toast('Текст скопирован'); } catch { toast('Не удалось скопировать'); } }}>Скопировать</button>
+            {e.status === 'scheduled' && <button className="btn" onClick={async () => { await post(`/errands/${e.id}/reply`, { option_id: 'send_now' }); toast('Готово'); }}>Отправить сейчас</button>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
