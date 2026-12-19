@@ -10,12 +10,13 @@ import { AreaSeg, useAreaFilter } from '../lib/area';
 type View = 'day' | 'week' | 'month';
 
 export function CalendarScreen({ initialDate }: { initialDate?: string }) {
-  const { version, openEvent } = useApp();
+  const { version, openEvent, settings } = useApp();
   const today = todayISODate();
   const [view, setView] = useState<View>('day');
   const [sel, setSel] = useState(initialDate ?? today);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [af, setAf, matchArea] = useAreaFilter('calendar');
+  const [partnerEvents, setPartnerEvents] = useState<CalendarEvent[]>([]);
   const [jdays, setJdays] = useState<Record<string, { holidays: string[]; candles: string | null; havdalah: string | null; closed: boolean }>>({});
 
   const range = useMemo(() => {
@@ -29,17 +30,19 @@ export function CalendarScreen({ initialDate }: { initialDate?: string }) {
     const to = dayBounds(range[1]).to;
     api<{ events: CalendarEvent[] }>(`/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).then((r) => setEvents(r.events)).catch(() => {});
     api<{ days: typeof jdays }>(`/local?from=${range[0]}&to=${range[1]}`).then((r) => setJdays(r.days ?? {})).catch(() => {});
+    if (settings.partner) api<{ partner: { name: string; shifts: any[] } | null }>(`/partner/schedule?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`)
+      .then((r) => setPartnerEvents((r.partner?.shifts ?? []).map((x) => ({ ...x, title: `💞 ${r.partner!.name}: смена`, kind: 'partner', all_day: false, location: null, recurrence: null } as any)))).catch(() => {});
   }, [range[0], range[1], version]);
 
   const byDay = useMemo(() => {
     const m = new Map<string, CalendarEvent[]>();
-    for (const e of events.filter(matchArea)) {
+    for (const e of [...events.filter(matchArea), ...(af === 'work' ? [] : partnerEvents)]) {
       // многодневные/ночные события показываем в день начала
       const d = toLocalDate(e.start_at);
       m.set(d, [...(m.get(d) ?? []), e]);
     }
     return m;
-  }, [events, af]);
+  }, [events, af, partnerEvents]);
 
   const step = (n: number) => setSel(view === 'day' ? addDays(sel, n) : view === 'week' ? addDays(sel, 7 * n) : shiftMonth(sel, n));
   const [y, mo] = sel.split('-').map(Number);

@@ -100,7 +100,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
       setShot({ id: r.attachment_id, extracted: r.extracted, error: r.error });
     } catch (e: any) { toast(e.message); } finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
   }
-  async function applyShot(as: 'event' | 'task') {
+  async function applyShot(as: 'event' | 'task' | 'shifts') {
     if (!shot) return;
     try {
       const r = await post<{ message: string }>(`/screenshots/${shot.id}/apply`, { as });
@@ -171,6 +171,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
                   {[shot.extracted.date, shot.extracted.time, shot.extracted.address, shot.extracted.amount != null ? `${shot.extracted.amount} ${shot.extracted.currency ?? '₪'}` : null, shot.extracted.deadline ? `срок ${shot.extracted.deadline}` : null].filter(Boolean).join(' · ')}
                 </p>
                 <div className="btns">
+                  {!!shot.extracted.shifts?.length && <button className="btn primary" onClick={() => applyShot('shifts')}>Добавить смены ({shot.extracted.shifts.length})</button>}
                   {shot.extracted.date && shot.extracted.kind === 'appointment' && <button className="btn primary" onClick={() => applyShot('event')}>В календарь</button>}
                   {(shot.extracted.action_required || shot.extracted.deadline || shot.extracted.kind !== 'appointment') && <button className={`btn ${shot.extracted.kind !== 'appointment' ? 'primary' : ''}`} onClick={() => applyShot('task')}>{shot.extracted.deadline ? 'Задача со сроком' : 'Как задачу'}</button>}
                   {shot.extracted.date && shot.extracted.kind !== 'appointment' && <button className="btn" onClick={() => applyShot('event')}>В календарь</button>}

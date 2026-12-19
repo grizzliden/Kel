@@ -14,6 +14,7 @@ import { describeVehicle, newVehicle, syncVehicleTasks } from '../vehicles.js';
 import { ageLabel, DEFAULT_REMIND, nextBirthday, parseBirthday, whenLabel, type BirthdayHit } from '../../shared/birthdays.js';
 import { todayISODate } from '../../shared/time.js';
 import crypto from 'node:crypto';
+import { markShift, partnerSchedule } from '../partner.js';
 
 type Schema = Anthropic.Tool['input_schema'];
 const str = (description: string) => ({ type: 'string', description });
@@ -136,6 +137,8 @@ export const TOOL_DEFS: { name: string; description: string; input_schema: Schem
       required: ['action'],
     },
   },
+  { name: 'shift_mark', description: 'Пользователь начал или закончил работу («я закончила», «начал смену»). Отмечает смену и сообщает партнёру (если пара и разрешено).', input_schema: { type: 'object', properties: { status: { type: 'string', enum: ['started', 'finished'] } }, required: ['status'] } },
+  { name: 'partner_schedule', description: 'Смены партнёра (девушки/парня) за период и последняя отметка «начала/закончила». Для «когда она заканчивает?», «когда могу приехать?».', input_schema: { type: 'object', properties: { date_from: date, date_to: str('Последний день включительно, YYYY-MM-DD') }, required: ['date_from'] } },
   { name: 'find_errands', description: 'Поручения и их итоги: что сказали по телефону, что нашли. Для «что мне сказали в сервисе…».', input_schema: { type: 'object', properties: { query: str('Слова для поиска (необязательно)') } } },
   { name: 'errand_reply', description: 'Ответить по поручению: выбрать один из предложенных вариантов (option_id из find_errands). Для «booked_confirmed»/«booked_pending» передай time, если пользователь назвал время, на которое записался на Calmark.', input_schema: { type: 'object', properties: { errand_id: str('id поручения'), option_id: str('id варианта'), time: str('Время записи HH:mm (для booked_*)') }, required: ['errand_id', 'option_id'] } },
   { name: 'departure_time', description: 'Когда выезжать на событие с адресом (время в пути + запас на парковку).', input_schema: { type: 'object', properties: { event_id: str('id события') }, required: ['event_id'] } },
@@ -278,6 +281,16 @@ export async function runTool(s: UserStore, name: string, input: any): Promise<T
         const h = nextBirthday(p, today)!;
         actions.push({ type: 'task_updated', id: p.id, label: `🎂 ${p.name}: ${h.date.slice(8)}.${h.date.slice(5, 7)}${h.age ? `, исполнится ${ageLabel(h.age)}` : ''} (${whenLabel(h.daysLeft)})` });
         return ok({ saved: p.name, next: h.date, when: whenLabel(h.daysLeft), turns: h.age });
+      }
+      case 'shift_mark': {
+        const r = await markShift(s, input.status === 'started' ? 'started' : 'finished');
+        actions.push({ type: 'event_updated', id: r.event?.id ?? 'shift', label: `${input.status === 'started' ? 'Начало' : 'Конец'} смены в ${toLocalTime(r.at)}${r.notified ? ' · партнёру отправлено' : ''}` });
+        return ok({ at: toLocalTime(r.at), partner_notified: r.notified, shift: r.event ? evBrief(r.event) : null });
+      }
+      case 'partner_schedule': {
+        const r = await partnerSchedule(s, dayBounds(input.date_from).from, dayBounds(input.date_to ?? input.date_from).to);
+        if (!r) return ok({ error: 'Пары нет или партнёр не делится сменами. Пригласить можно в настройках → «Пара».' });
+        return ok({ partner: r.name, shifts: r.shifts.map((x) => ({ date: toLocalDate(x.start_at), start: toLocalTime(x.start_at), end: toLocalTime(x.end_at) })), last_mark: r.last_mark ? { type: r.last_mark.type, at: `${toLocalDate(r.last_mark.at)} ${toLocalTime(r.last_mark.at)}` } : null });
       }
       case 'find_errands': {
         const all = await s.list<Errand>('errands', { order: { field: 'updated_at', asc: false }, limit: 40 });

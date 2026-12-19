@@ -11,6 +11,7 @@ import { sendBriefings } from './flows/morning.js';
 import { issueToken, storeForToken } from './tokens.js';
 import { buildIcal } from './ical.js';
 import { syncVehicleTasks } from './vehicles.js';
+import { acceptInvite, createInvite, markShift, partnerSchedule, unpair } from './partner.js';
 import { handleMessage, recentHistory } from './assistant/index.js';
 import { errandAction } from './assistant/tools.js';
 import { authenticate, checkPassword, issueLocalToken } from './auth.js';
@@ -210,6 +211,23 @@ app.delete('/tokens/:id', async (c) => {
   return c.json({ ok: true });
 });
 
+// Пара
+app.post('/partner/invite', async (c) => c.json(await createInvite(c.get('store'))));
+app.post('/partner/accept', async (c) => {
+  const { code } = z.object({ code: z.string().regex(/^\s*\d{6}\s*$/) }).parse(await c.req.json());
+  return c.json(await acceptInvite(c.get('store'), code));
+});
+app.post('/partner/unpair', async (c) => { await unpair(c.get('store')); return c.json({ ok: true }); });
+app.get('/partner/schedule', async (c) => {
+  const from = z.string().datetime({ offset: true }).parse(c.req.query('from'));
+  const to = z.string().datetime({ offset: true }).parse(c.req.query('to'));
+  return c.json({ partner: await partnerSchedule(c.get('store'), from, to) });
+});
+app.post('/shift/mark', async (c) => {
+  const { type } = z.object({ type: z.enum(['started', 'finished']) }).parse(await c.req.json());
+  return c.json(await markShift(c.get('store'), type));
+});
+
 // Push-подписки
 app.get('/push/key', async (c) => c.json({ publicKey: (await vapid(new URL(c.req.url).origin)).publicKey }));
 app.post('/push/subscribe', async (c) => {
@@ -262,13 +280,15 @@ const SettingsSchema = z.object({
     birthday: z.string().regex(/^(\d{4}|-)-\d{2}-\d{2}$/), notes: z.string().max(1000),
     remind_days: z.array(z.number().int().min(0).max(60)).max(5),
   })).max(300),
+  share_with_partner: z.object({ shifts: z.boolean(), marks: z.boolean() }),
 });
 
 app.put('/settings', async (c) => {
   const s = c.get('store');
   const cur = await s.getSettings();
   const next = SettingsSchema.parse({ ...DEFAULT_SETTINGS, ...cur, ...(await c.req.json()) });
-  const saved = await s.saveSettings(next);
+  // пару и отметки смен меняет только сервер
+  const saved = await s.saveSettings({ ...next, partner: cur.partner ?? null, last_shift_mark: cur.last_shift_mark ?? null });
   await syncVehicleTasks(s, saved, cur);
   return c.json({ settings: saved });
 });
@@ -414,7 +434,18 @@ app.post('/screenshots/:id/apply', async (c) => {
   const att = await s.get<Attachment>('attachments', c.req.param('id'));
   if (!att?.extracted) return c.json({ error: 'Нет распознанных данных' }, 400);
   const x = att.extracted as any;
-  const { as } = z.object({ as: z.enum(['event', 'task']) }).parse(await c.req.json());
+  const { as } = z.object({ as: z.enum(['event', 'task', 'shifts']) }).parse(await c.req.json());
+  if (as === 'shifts') {
+    const existing = await listEvents(s, new Date(Date.now() - 7 * 86400000).toISOString(), new Date(Date.now() + 120 * 86400000).toISOString());
+    let added = 0;
+    for (const sh of (x.shifts ?? []) as { date: string; start: string; end: string }[]) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(sh.date) || !/^\d{2}:\d{2}$/.test(sh.start) || !/^\d{2}:\d{2}$/.test(sh.end)) continue;
+      if (existing.some((e) => e.kind === 'shift' && toLocalDate(e.start_at) === sh.date && toLocalTime(e.start_at) === sh.start)) continue;
+      await createEvent(s, { title: 'Смена', date: sh.date, start_time: sh.start, end_time: sh.end, kind: 'shift', area: 'work', reminder_min: null, source: 'screenshot' });
+      added++;
+    }
+    return c.json({ message: added ? `Добавил смен: ${added}` : 'Новых смен не нашёл — все уже в календаре' });
+  }
   if (as === 'event' && x.date) {
     const { event } = await createEvent(s, { title: x.title_ru, date: x.date, start_time: x.time, end_time: x.end_time, location: x.address, notes: x.summary_ru + (x.amount ? `\nСумма: ${x.amount} ${x.currency ?? '₪'}` : ''), source: 'screenshot' });
     await s.update('events', event.id, { attachment_ids: [att.id] });

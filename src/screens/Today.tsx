@@ -6,6 +6,7 @@ import { EventRow, StatusChip } from '../components/Bits';
 import { IconGear, IconPlus } from '../components/Icons';
 import { api, patch } from '../lib/api';
 import { UpcomingBirthdays } from '../components/Birthdays';
+import { ShiftAndPartner } from '../components/Partner';
 
 interface Today {
   weather: null | { icon: string; tmin: number; tmax: number; text: string; rain: number };
@@ -96,6 +97,7 @@ export function TodayScreen() {
         {d?.events.map((e) => <EventRow key={e.id} ev={e} />)}
       </div>
 
+      <ShiftAndPartner hasShiftToday={!!d?.events.some((e) => e.kind === 'shift')} />
       <UpcomingBirthdays />
 
       {!!tasks.length && (

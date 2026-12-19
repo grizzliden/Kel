@@ -40,6 +40,21 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
     }
   }
 
+  // Смены и пара
+  if (/^(я\s+)?(закончил|закончила|освободил|освободилась|ушл[аи]? с работы|вышл[аи]? с работы)/.test(t) || /^(я\s+)?(начал|начала)\s+(смену|работу)/.test(t)) {
+    const started = /начал/.test(t);
+    const r = await tool('shift_mark', { status: started ? 'started' : 'finished' });
+    return { reply: `Отметил: ${started ? 'начало' : 'конец'} смены в ${r.at}.${r.partner_notified ? ' Партнёру отправил.' : ''}`, actions };
+  }
+  if (/когда\s+(она|он|[а-я]+)\s+(заканчивает|освобождается|закончит|работает)|могу\s+(приехать|забрать)/.test(t)) {
+    const d = findDate(t, today)?.date ?? today;
+    const r = await tool('partner_schedule', { date_from: d, date_to: d });
+    if (r.error) return { reply: r.error, actions };
+    const sh = r.shifts[0];
+    const mark = r.last_mark?.type === 'finished' && r.last_mark.at.startsWith(d) ? ` Уже закончил(а) в ${r.last_mark.at.slice(11)}.` : '';
+    return { reply: sh ? `${r.partner} ${relativeDay(d)} работает ${sh.start}–${sh.end}.${mark}` : `У ${r.partner} ${relativeDay(d)} смены нет.${mark}`, actions };
+  }
+
   // Дни рождения
   const bd = findBirthday(text);
   if (bd) {

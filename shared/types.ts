@@ -128,6 +128,9 @@ export interface Settings {
   weekly_review: boolean; // обзор недели по воскресеньям
   vehicles: Vehicle[];
   people: Person[]; // близкие — дни рождения
+  partner: { user_id: string; name: string } | null; // пара (взаимная)
+  share_with_partner: { shifts: boolean; marks: boolean }; // что я показываю партнёру
+  last_shift_mark: { type: 'started' | 'finished'; at: string } | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -147,6 +150,9 @@ export const DEFAULT_SETTINGS: Settings = {
   weekly_review: true,
   vehicles: [],
   people: [],
+  partner: null,
+  share_with_partner: { shifts: true, marks: true },
+  last_shift_mark: null,
 };
 
 export interface ChatMessage {

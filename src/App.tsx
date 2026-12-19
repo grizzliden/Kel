@@ -113,7 +113,7 @@ function Shell({ cfg }: { cfg: AppConfig }) {
   const ctx: Ctx = {
     cfg, settings, setSettings, version, refresh: () => setVersion((v) => v + 1),
     openAssistant: (o) => setAssistant(o ?? {}),
-    openEvent: (ev) => { if (ev.id?.startsWith('bday:')) { setTab('tasks'); setTabArg('birthdays'); } else setEditing(ev); },
+    openEvent: (ev) => { if (ev.id?.startsWith('p:')) return; if (ev.id?.startsWith('bday:')) { setTab('tasks'); setTabArg('birthdays'); } else setEditing(ev); },
     goto: (t, arg) => { setTab(t); setTabArg(arg); window.scrollTo(0, 0); }, toast, attention, setAttention,
   };
 

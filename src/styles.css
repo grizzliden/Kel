@@ -195,3 +195,4 @@ summary { cursor: pointer; color: var(--muted); font-size: 14px; min-height: 32p
 .quickadd.wrap { flex-wrap: wrap; }
 .quickadd.wrap input[type=date] { flex: 1 1 150px; min-width: 0; }
 .quickadd.wrap .btn.primary:last-child { flex: 1 1 100%; }
+.ev.partner { border-left-color: #c2577a; background: color-mix(in srgb, #c2577a 14%, var(--surface)); }
