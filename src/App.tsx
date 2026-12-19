@@ -3,6 +3,7 @@ import type { CalendarEvent, Settings } from '../shared/types';
 import { DEFAULT_SETTINGS } from '../shared/types';
 import { AssistantSheet } from './components/AssistantSheet';
 import { EventEditor } from './components/EventEditor';
+import { Welcome } from './components/Welcome';
 import { IconCal, IconErrands, IconMic, IconTasks, IconToday } from './components/Icons';
 import { preStartVoice, unlockSpeech, voiceMode } from './lib/voice';
 import { api, isSignedIn, loadConfig, setUnauthorizedHandler, signIn, type AppConfig } from './lib/api';
@@ -81,7 +82,8 @@ function Shell({ cfg }: { cfg: AppConfig }) {
   const [toastMsg, setToastMsg] = useState('');
   const [attention, setAttention] = useState(0);
 
-  useEffect(() => { api<{ settings: Settings }>('/me').then((r) => setSettings(r.settings)).catch(() => {}); }, []);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => { api<{ settings: Settings }>('/me').then((r) => { setSettings(r.settings); setLoaded(true); }).catch(() => {}); }, []);
   useEffect(() => {
     api<{ errands: any[] }>('/errands').then((r) => setAttention(r.errands.filter((e) => ['needs_confirmation', 'needs_user_action', 'slot_found'].includes(e.status)).length)).catch(() => {});
   }, [version]);
@@ -137,6 +139,7 @@ function Shell({ cfg }: { cfg: AppConfig }) {
       </div>
       {assistant && <AssistantSheet startVoice={!!assistant.voice} onClose={() => setAssistant(null)} />}
       {editing && <EventEditor initial={editing} onClose={() => setEditing(null)} />}
+      {loaded && !settings.owner_name && <Welcome />}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </AppCtx.Provider>
   );

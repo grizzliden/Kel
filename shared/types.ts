@@ -132,7 +132,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   assistant_name: 'Кэл',
-  owner_name: 'Денис',
+  owner_name: '', // спрашивается при первом входе
   speak_replies: true,
   tts_voice: 'ash',
   home_address: '',
