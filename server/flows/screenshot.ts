@@ -4,7 +4,7 @@ import { askJSON } from '../ai.js';
 import { config } from '../config.js';
 
 export interface Extracted {
-  kind: 'appointment' | 'deadline' | 'payment' | 'bill' | 'letter' | 'schedule' | 'recipe' | 'info';
+  kind: 'appointment' | 'deadline' | 'payment' | 'bill' | 'letter' | 'schedule' | 'recipe' | 'wish' | 'info';
   sender: string | null;
   action_ru: string | null;
   action_required: boolean;
@@ -28,7 +28,7 @@ const SCHEMA = {
   type: 'object', additionalProperties: false,
   required: ['kind', 'shifts', 'sender', 'action_ru', 'action_required', 'payment_ref', 'translation_ru', 'title_ru', 'date', 'time', 'end_time', 'address', 'amount', 'currency', 'deadline', 'summary_ru', 'original_language'],
   properties: {
-    kind: { type: 'string', enum: ['appointment', 'deadline', 'payment', 'bill', 'letter', 'schedule', 'recipe', 'info'] },
+    kind: { type: 'string', enum: ['appointment', 'deadline', 'payment', 'bill', 'letter', 'schedule', 'recipe', 'wish', 'info'] },
     shifts: n({ type: 'array', items: { type: 'object', additionalProperties: false, required: ['date', 'start', 'end'], properties: { date: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' } } } }),
     sender: n({ type: 'string' }), action_ru: n({ type: 'string' }), action_required: { type: 'boolean' },
     payment_ref: n({ type: 'string' }), translation_ru: n({ type: 'string' }),
@@ -45,7 +45,7 @@ export async function extractFromImage(base64: string, mime: string): Promise<Ex
   if (!config.anthropicKey) throw new Error('Разбор скриншотов требует ANTHROPIC_API_KEY. Скрин можно прикрепить к записи вручную.');
   return askJSON<Extracted>({
     system: `Ты помогаешь русскоязычному жителю Израиля понять документ: скриншот WhatsApp, подтверждение записи, письмо (ирия/муниципалитет, Битуах Леуми, налоговая, банк, больничная касса) или счёт (электричество, вода, арнона, газ, связь, штраф). Извлеки ключевые данные.
-sender — кто прислал (по-русски, с оригинальным названием в скобках). action_ru — что конкретно от человека хотят, одним-двумя предложениями («Оплатить 412 ₪ до 15.01 через сайт ирии или в банке»); null, если ничего не нужно. action_required — нужно ли что-то сделать. payment_ref — номер счёта/плательщика/штрафа для оплаты, если есть. translation_ru — краткий пересказ всего документа по-русски (3–8 предложений) для писем и счетов, иначе null. deadline — срок оплаты/ответа.\nЕсли это график работы/смен (таблица, приложение для смен, сообщение «твои смены на неделю») — kind=schedule и перечисли смены владельца телефона в shifts (дата, начало, конец; ночная смена может закончиться на следующий день — end всё равно HH:mm). Иначе shifts=null. Если на картинке рецепт блюда — kind=recipe.
+sender — кто прислал (по-русски, с оригинальным названием в скобках). action_ru — что конкретно от человека хотят, одним-двумя предложениями («Оплатить 412 ₪ до 15.01 через сайт ирии или в банке»); null, если ничего не нужно. action_required — нужно ли что-то сделать. payment_ref — номер счёта/плательщика/штрафа для оплаты, если есть. translation_ru — краткий пересказ всего документа по-русски (3–8 предложений) для писем и счетов, иначе null. deadline — срок оплаты/ответа.\nЕсли это график работы/смен (таблица, приложение для смен, сообщение «твои смены на неделю») — kind=schedule и перечисли смены владельца телефона в shifts (дата, начало, конец; ночная смена может закончиться на следующий день — end всё равно HH:mm). Иначе shifts=null. Если на картинке рецепт блюда — kind=recipe. Если это фильм, сериал, ресторан/кафе, место или музыка, которые человек, видимо, хочет посмотреть/посетить/послушать (постер, карточка в приложении, пост, Shazam) — kind=wish.
 Важно: не выдумывай; если сумма или дата не видны — null. Сегодня ${now().toISODate()}, часовой пояс Asia/Jerusalem. Даты в формате YYYY-MM-DD, время HH:mm (24 ч). Израильские даты пишутся день/месяц. Если год не указан — ближайшая будущая дата. Заголовок и итог — по-русски, адрес оставь как в оригинале.`,
     content: [
       media as any,

@@ -40,6 +40,8 @@ export const LIMITS: Record<string, [number, number]> = {
   '/api/tts': [40, 60_000],
   '/api/screenshots': [30, 60_000],
   '/api/recipes/import': [20, 60_000],
+  '/api/wishes/ingest': [60, 600_000],
+  '/api/wishes/screenshot': [60, 600_000],
   '/api/partner/accept': [5, 3_600_000],
   '/api/partner/invite': [10, 3_600_000],
   '/api/tokens': [20, 3_600_000],

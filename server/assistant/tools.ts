@@ -17,6 +17,8 @@ import crypto from 'node:crypto';
 import { markShift, partnerSchedule } from '../partner.js';
 import { extractRecipe, recipeToShopping, saveRecipe } from '../flows/recipes.js';
 import { searchRecipes, type Recipe } from '../../shared/recipes.js';
+import { saveWish } from '../flows/wishes.js';
+import { CATEGORY_LABEL, type Wish } from '../../shared/wishes.js';
 
 type Schema = Anthropic.Tool['input_schema'];
 const str = (description: string) => ({ type: 'string', description });
@@ -146,6 +148,13 @@ export const TOOL_DEFS: { name: string; description: string; input_schema: Schem
   },
   { name: 'find_recipes', description: 'Найти рецепты по названию, метке или ингредиентам («что приготовить из курицы и риса»). Без запроса — последние.', input_schema: { type: 'object', properties: { query: str('Слова для поиска') } } },
   { name: 'recipe_to_shopping', description: 'Добавить ингредиенты рецепта в список покупок (задача-чек-лист), с пересчётом на порции.', input_schema: { type: 'object', properties: { recipe_id: str('id рецепта'), servings: { type: 'integer' } }, required: ['recipe_id'] } },
+  {
+    name: 'save_wish',
+    description: '«Хочу»: добавить фильм/сериал/ресторан/место/музыку, которые пользователь хочет посмотреть, посетить или послушать.',
+    input_schema: { type: 'object', properties: { category: { type: 'string', enum: ['movie', 'series', 'restaurant', 'place', 'music', 'other'] }, title: str('Название'), subtitle: str('Год и жанр / район / исполнитель'), notes: str('Заметка') }, required: ['category', 'title'] },
+  },
+  { name: 'find_wishes', description: 'Список «Хочу»: что посмотреть/куда сходить/что послушать. «Что посмотреть вечером?» — category movie/series, status want; учти длительность и настроение и предложи 1–3 варианта.', input_schema: { type: 'object', properties: { category: { type: 'string', enum: ['movie', 'series', 'restaurant', 'place', 'music', 'other'] }, status: { type: 'string', enum: ['want', 'done'] }, query: str('Слова для поиска') } } },
+  { name: 'mark_wish', description: 'Отметить в «Хочу»: посмотрели/сходили (status done) и оценка 1–5.', input_schema: { type: 'object', properties: { wish_id: str('id'), status: { type: 'string', enum: ['want', 'done'] }, rating: { type: 'integer' } }, required: ['wish_id'] } },
   { name: 'shift_mark', description: 'Пользователь начал или закончил работу («я закончила», «начал смену»). Отмечает смену и сообщает партнёру (если пара и разрешено).', input_schema: { type: 'object', properties: { status: { type: 'string', enum: ['started', 'finished'] } }, required: ['status'] } },
   { name: 'partner_schedule', description: 'Смены партнёра (девушки/парня) за период и последняя отметка «начала/закончила». Для «когда она заканчивает?», «когда могу приехать?».', input_schema: { type: 'object', properties: { date_from: date, date_to: str('Последний день включительно, YYYY-MM-DD') }, required: ['date_from'] } },
   { name: 'find_errands', description: 'Поручения и их итоги: что сказали по телефону, что нашли. Для «что мне сказали в сервисе…».', input_schema: { type: 'object', properties: { query: str('Слова для поиска (необязательно)') } } },
@@ -306,6 +315,23 @@ export async function runTool(s: UserStore, name: string, input: any): Promise<T
         const r = await recipeToShopping(s, input.recipe_id, input.servings);
         actions.push({ type: 'task_created', id: r.task.id, label: `${r.task.title} — ${r.count} поз.` });
         return ok({ task: r.task.title, items: r.count });
+      }
+      case 'save_wish': {
+        const r = await saveWish(s, { category: input.category, title: input.title, subtitle: input.subtitle ?? null, details: {}, notes: input.notes ?? null }, 'voice');
+        if ('saved' in r) actions.push({ type: 'note_created', id: r.saved.id, label: `${CATEGORY_LABEL[r.saved.category]}: ${r.saved.title}` });
+        return ok('saved' in r ? { saved: r.saved.title } : 'duplicate' in r ? { already: r.duplicate.title } : { skipped: true });
+      }
+      case 'find_wishes': {
+        let list = await s.list<Wish>('wishes', { order: { field: 'created_at', asc: true }, limit: 1000 });
+        if (input.category) list = list.filter((w) => w.category === input.category || (input.category === 'movie' && w.category === 'series'));
+        list = list.filter((w) => w.status === (input.status ?? 'want'));
+        if (input.query) { const q = String(input.query).toLowerCase(); list = list.filter((w) => JSON.stringify([w.title, w.subtitle, w.details]).toLowerCase().includes(q)); }
+        return ok({ wishes: list.slice(0, 20).map((w) => ({ id: w.id, category: w.category, title: w.title, subtitle: w.subtitle, duration_min: w.details.duration_min, where: w.details.where_to_watch ?? w.details.city, about: w.details.summary_ru, added: w.created_at.slice(0, 10) })) });
+      }
+      case 'mark_wish': {
+        const w = await s.update<Wish>('wishes', input.wish_id, { status: input.status ?? 'done', ...(input.rating ? { my_rating: Math.max(1, Math.min(5, input.rating)) } : {}) });
+        actions.push({ type: 'task_updated', id: w.id, label: `${w.title}: ${w.status === 'done' ? 'было ✓' : 'хочу'}${w.my_rating ? ` · ${'★'.repeat(w.my_rating)}` : ''}` });
+        return ok({ updated: w.title });
       }
       case 'shift_mark': {
         const r = await markShift(s, input.status === 'started' ? 'started' : 'finished');

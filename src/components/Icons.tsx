@@ -8,6 +8,7 @@ export const IconToday = S('M12 3v2|M12 19v2|M5 12H3|M21 12h-2|M12 8a4 4 0 1 0 0
 export const IconCal = S('M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z|M16 2v4|M8 2v4|M4 10h16');
 export const IconTasks = S('M9 6h11|M9 12h11|M9 18h11|M4 6l1 1 2-2|M4 12l1 1 2-2|M4 18l1 1 2-2');
 export const IconErrands = S('M4 7h16v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z|M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2|M4 12h16');
+export const IconStar = S('M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z');
 export const IconMic = S('M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z|M5 11a7 7 0 0 0 14 0|M12 18v3');
 export const IconStop = S('M7 7h10v10H7z');
 export const IconSend = S('M5 12h14|M13 6l6 6-6 6');

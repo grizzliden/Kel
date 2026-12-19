@@ -19,7 +19,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
   const [partial, setPartial] = useState('');
-  const [shot, setShot] = useState<null | { id: string; extracted: any; error: string | null; recipe?: RecipeDraft | null }>(null);
+  const [shot, setShot] = useState<null | { id: string; extracted: any; error: string | null; recipe?: RecipeDraft | null; wish?: any }>(null);
   const [recipeDraft, setRecipeDraft] = useState<RecipeDraft | null>(null);
   const rec = useRef<Recorder | null>(null);
   const preRef = useRef<ReturnType<typeof takePreStarted> | undefined>(undefined);
@@ -99,7 +99,8 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
     try {
       const img = f.type === 'application/pdf' ? await fileToBase64(f) : await imageToBase64(f);
       if (img.data.length > 5_700_000) { toast('Файл слишком большой (до ~4 МБ)'); return; }
-      const r = await post<{ attachment_id: string; extracted: any; error: string | null; recipe?: RecipeDraft | null }>('/screenshots', { image_base64: img.data, mime: img.mime });
+      const r = await post<{ attachment_id: string; extracted: any; error: string | null; recipe?: RecipeDraft | null; wish?: any }>('/screenshots', { image_base64: img.data, mime: img.mime });
+      if (r.wish) { setMsgs((m) => [...m, { role: 'assistant', content: r.wish.saved ? `Добавил в «Хочу»: ${r.wish.saved.title}${r.wish.saved.subtitle ? ` (${r.wish.saved.subtitle})` : ''}.` : `Уже есть в «Хочу»: ${r.wish.duplicate.title}.` }]); refresh(); return; }
       setShot({ id: r.attachment_id, extracted: r.extracted, error: r.error, recipe: r.recipe });
     } catch (e: any) { toast(e.message); } finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
   }

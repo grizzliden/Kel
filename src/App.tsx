@@ -4,7 +4,8 @@ import { DEFAULT_SETTINGS } from '../shared/types';
 import { AssistantSheet } from './components/AssistantSheet';
 import { EventEditor } from './components/EventEditor';
 import { Welcome } from './components/Welcome';
-import { IconCal, IconErrands, IconMic, IconTasks, IconToday } from './components/Icons';
+import { IconCal, IconErrands, IconMic, IconStar, IconTasks, IconToday } from './components/Icons';
+import { WishesScreen } from './screens/Wishes';
 import { preStartVoice, unlockSpeech, voiceMode } from './lib/voice';
 import { api, isSignedIn, loadConfig, setUnauthorizedHandler, signIn, type AppConfig } from './lib/api';
 import { CalendarScreen } from './screens/Calendar';
@@ -13,7 +14,7 @@ import { SettingsScreen } from './screens/Settings';
 import { TasksScreen } from './screens/Tasks';
 import { TodayScreen } from './screens/Today';
 
-type Tab = 'today' | 'calendar' | 'tasks' | 'errands' | 'settings';
+type Tab = 'today' | 'calendar' | 'tasks' | 'wishes' | 'errands' | 'settings';
 
 interface Ctx {
   cfg: AppConfig;
@@ -92,7 +93,7 @@ function Shell({ cfg }: { cfg: AppConfig }) {
     const open = (url: string) => {
       const q = new URL(url, location.origin).searchParams;
       const t = q.get('tab') as Tab | null;
-      if (t && ['today', 'calendar', 'tasks', 'errands', 'settings'].includes(t)) {
+      if (t && ['today', 'calendar', 'tasks', 'wishes', 'errands', 'settings'].includes(t)) {
         setTab(t); setTabArg(q.get('id') ?? q.get('date') ?? undefined); setVersion((v) => v + 1);
       }
     };
@@ -123,13 +124,14 @@ function Shell({ cfg }: { cfg: AppConfig }) {
         {tab === 'today' && <TodayScreen />}
         {tab === 'calendar' && <CalendarScreen initialDate={tabArg} />}
         {tab === 'tasks' && <TasksScreen key={tabArg ?? 'tasks'} initial={tabArg} />}
+        {tab === 'wishes' && <WishesScreen />}
         {tab === 'errands' && <ErrandsScreen focusId={tabArg} />}
         {tab === 'settings' && <SettingsScreen />}
       </main>
       <button className="mic-fab" aria-label="Сказать помощнику" onClick={() => { unlockSpeech(); preStartVoice(voiceMode(cfg.serverStt)); setAssistant({ voice: true }); }}><IconMic /></button>
       <div className="tabbar">
         <nav>
-          {([['today', 'Сегодня', IconToday], ['calendar', 'Календарь', IconCal], ['tasks', 'Задачи', IconTasks], ['errands', 'Поручения', IconErrands]] as const).map(([k, label, Icon]) => (
+          {([['today', 'Сегодня', IconToday], ['calendar', 'Календарь', IconCal], ['tasks', 'Задачи', IconTasks], ['wishes', 'Хочу', IconStar], ['errands', 'Поручения', IconErrands]] as const).map(([k, label, Icon]) => (
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => ctx.goto(k)} aria-label={label}>
               <Icon /><span>{label}</span>
               {k === 'errands' && attention > 0 && <span className="badge">{attention}</span>}

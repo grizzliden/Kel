@@ -40,6 +40,20 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
     }
   }
 
+  // «Хочу»
+  let wm = t.match(/^(?:хочу\s+(?:посмотреть|сходить в|сходить|послушать|поехать в|съездить в)|добавь\s+в\s+хочу)\s+(?:фильм|сериал|ресторан|кафе|песню)?\s*[«"]?(.+?)[»"]?$/);
+  if (wm) {
+    const cat = /посмотреть/.test(t) ? (/сериал/.test(t) ? 'series' : 'movie') : /ресторан|кафе|сходить/.test(t) ? 'restaurant' : /послушать|песн/.test(t) ? 'music' : 'place';
+    const at = t.indexOf(wm[1]);
+    const title = (at >= 0 ? text.trim().slice(at, at + wm[1].length) : wm[1]).replace(/[«»"]/g, '').trim();
+    const r = await tool('save_wish', { category: cat, title });
+    return { reply: r.saved ? `Добавил в «Хочу»: ${r.saved}.` : `Уже есть в «Хочу»: ${r.already}.`, actions };
+  }
+  if (/что\s+посмотреть/.test(t)) {
+    const r = await tool('find_wishes', { category: 'movie' });
+    return { reply: r.wishes.length ? `Из вашего списка: ${r.wishes.slice(0, 3).map((w: any) => w.title + (w.duration_min ? ` (${w.duration_min} мин)` : '')).join(', ')}.` : 'В «Хочу» пока нет фильмов и сериалов.', actions };
+  }
+
   // Рецепты
   if (/^(запиши|сохрани|добавь)\s+рецепт/.test(t)) {
     const body = text.replace(/^\s*(запиши|сохрани|добавь)\s+рецепт[:\s]*/i, '');

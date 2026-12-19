@@ -6,12 +6,12 @@ import { DEFAULT_SETTINGS, type Settings } from '../../shared/types.js';
 import { matches, TABLE_DEFAULTS, type Query, type StoreFactory, type Table, type UserStore } from './types.js';
 
 interface DB {
-  events: any[]; tasks: any[]; errands: any[]; messages: any[]; attachments: any[]; push_subs: any[]; api_tokens: any[]; recipes: any[];
+  events: any[]; tasks: any[]; errands: any[]; messages: any[]; attachments: any[]; push_subs: any[]; api_tokens: any[]; recipes: any[]; wishes: any[];
   profiles: Record<string, Settings>;
   secrets: Record<string, string>;
 }
 
-const empty = (): DB => ({ events: [], tasks: [], errands: [], messages: [], attachments: [], push_subs: [], api_tokens: [], recipes: [], profiles: {}, secrets: {} });
+const empty = (): DB => ({ events: [], tasks: [], errands: [], messages: [], attachments: [], push_subs: [], api_tokens: [], recipes: [], wishes: [], profiles: {}, secrets: {} });
 
 export function createFileStore(file: string | null): StoreFactory {
   let db: DB = empty();

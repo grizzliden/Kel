@@ -16,6 +16,8 @@ import { buildIcal } from './ical.js';
 import { syncVehicleTasks } from './vehicles.js';
 import { acceptInvite, createInvite, markShift, partnerSchedule, unpair } from './partner.js';
 import { extractRecipe, recipeToShopping, saveRecipe } from './flows/recipes.js';
+import { ingestScreenshot, saveWish } from './flows/wishes.js';
+import { CATEGORY_LABEL, type Wish } from '../shared/wishes.js';
 import { searchRecipes, type Recipe } from '../shared/recipes.js';
 import { handleMessage, recentHistory } from './assistant/index.js';
 import { errandAction } from './assistant/tools.js';
@@ -70,7 +72,7 @@ app.use('*', bodyLimit({
   onError: (c) => c.json({ error: 'Слишком большой файл' }, 413),
 }));
 app.use('*', async (c, next) => {
-  const big = /^\/api\/(screenshots|stt|recipes\/import)/.test(c.req.path);
+  const big = /^\/api\/(screenshots|stt|recipes\/import|wishes\/(ingest|screenshot))/.test(c.req.path);
   const len = Number(c.req.header('content-length') ?? 0);
   if (!big && len > 256 * 1024) return c.json({ error: 'Слишком большой запрос' }, 413);
   await next();
@@ -179,6 +181,35 @@ app.post('/siri', async (c) => {
   return c.text(r.reply.replace(/\n+⚠️[^\n]*/g, '').trim());
 });
 
+// Скриншоты в «Хочу» из «Команд» iPhone (ключ Siri). Картинка не сохраняется; нерелевантное — отбрасывается.
+app.post('/wishes/ingest', async (c) => {
+  const s = await storeForToken(c.req.header('authorization')?.replace(/^Bearer\s+/i, ''), 'assistant');
+  if (!s) return c.text('Ключ не подходит. Создайте новый в настройках Кэла.', 401);
+  let base64 = '', mime = 'image/jpeg';
+  const ct = c.req.header('content-type') ?? '';
+  if (ct.includes('multipart/form-data')) {
+    const form = await c.req.parseBody();
+    const f = (form.image ?? form.file ?? Object.values(form)[0]) as any;
+    if (!(f instanceof Blob)) return c.text('Нет картинки', 400);
+    if (f.size > 5 * 1024 * 1024) return c.text('Картинка больше 5 МБ — в команде добавьте «Изменить размер» до 1600', 413);
+    mime = f.type || 'image/jpeg';
+    base64 = Buffer.from(await f.arrayBuffer()).toString('base64');
+  } else if (ct.startsWith('image/')) {
+    const buf = Buffer.from(await c.req.arrayBuffer());
+    if (buf.length > 5 * 1024 * 1024) return c.text('Картинка больше 5 МБ', 413);
+    mime = ct.split(';')[0]; base64 = buf.toString('base64');
+  } else {
+    const b = z.object({ image_base64: z.string().max(7_000_000), mime: z.string().max(40).optional() }).parse(await c.req.json());
+    base64 = b.image_base64; mime = b.mime ?? mime;
+  }
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(mime)) return c.text('Нужен скриншот (JPEG/PNG)', 400);
+  if (/heic|heif/.test(mime)) return c.text('Формат HEIC не поддерживается — в команде добавьте «Конвертировать изображение» в JPEG', 400);
+  const r = await ingestScreenshot(s, base64, mime);
+  if ('saved' in r) return c.text(`✓ ${CATEGORY_LABEL[r.saved.category].split(' ')[0]} ${r.saved.title}`);
+  if ('duplicate' in r) return c.text(`Уже в списке: ${r.duplicate.title}`);
+  return c.text('—');
+});
+
 app.get('/ical/:token', async (c) => {
   const token = c.req.param('token').replace(/\.ics$/, '');
   const s = await storeForToken(token, 'ical');
@@ -250,6 +281,23 @@ app.delete('/tokens/:id', async (c) => {
   await c.get('store').remove('api_tokens', c.req.param('id'));
   return c.json({ ok: true });
 });
+
+// Хочу
+const WishZ = z.object({
+  category: z.enum(['movie', 'series', 'restaurant', 'place', 'music', 'other']), title: z.string().min(1).max(200),
+  subtitle: z.string().max(120).nullable(), details: z.record(z.string(), z.any()).default({}), notes: z.string().max(1000).nullable().default(null),
+});
+app.get('/wishes', async (c) => c.json({ wishes: await c.get('store').list<Wish>('wishes', { order: { field: 'created_at', asc: false }, limit: 1000 }) }));
+app.post('/wishes', async (c) => c.json(await saveWish(c.get('store'), WishZ.parse(await c.req.json()), 'manual')));
+app.post('/wishes/screenshot', async (c) => {
+  const b = z.object({ image_base64: z.string().max(5_800_000), mime: z.enum(['image/jpeg', 'image/png', 'image/webp']) }).parse(await c.req.json());
+  return c.json(await ingestScreenshot(c.get('store'), b.image_base64, b.mime));
+});
+app.patch('/wishes/:id', async (c) => {
+  const b = z.object({ status: z.enum(['want', 'done']).optional(), my_rating: z.number().int().min(1).max(5).nullable().optional(), notes: z.string().max(1000).nullable().optional(), title: z.string().min(1).max(200).optional() }).parse(await c.req.json());
+  return c.json({ wish: await c.get('store').update<Wish>('wishes', c.req.param('id'), b) });
+});
+app.delete('/wishes/:id', async (c) => { await c.get('store').remove('wishes', c.req.param('id')); return c.json({ ok: true }); });
 
 // Рецепты
 const IngredientZ = z.object({ name: z.string().min(1).max(120), qty: z.number().min(0).max(100000).nullable(), unit: z.string().max(20).nullable(), note: z.string().max(120).nullish() });
@@ -494,6 +542,10 @@ app.post('/screenshots', async (c) => {
   // Если скрин прикрепляют к событию — распознавать не обязательно, но полезно
   try { extracted = await extractFromImage(body.image_base64, body.mime); } catch (e: any) { error = e.message; }
   let recipe = null;
+  let wish = null;
+  if ((extracted as any)?.kind === 'wish' && body.mime !== 'application/pdf') {
+    try { const w = await ingestScreenshot(s, body.image_base64, body.mime); wish = 'saved' in w ? { saved: w.saved } : 'duplicate' in w ? { duplicate: w.duplicate } : null; } catch { /* */ }
+  }
   if ((extracted as any)?.kind === 'recipe' && body.mime !== 'application/pdf') {
     try { recipe = await extractRecipe({ image_base64: body.image_base64, mime: body.mime }); } catch { /* не рецепт */ }
   }
@@ -503,7 +555,7 @@ app.post('/screenshots', async (c) => {
     const ev = await s.get<CalendarEvent>('events', eventId);
     if (ev) await s.update('events', ev.id, { attachment_ids: [...ev.attachment_ids, att.id] });
   }
-  return c.json({ attachment_id: att.id, extracted, error, recipe });
+  return c.json({ attachment_id: att.id, extracted, error, recipe, wish });
 });
 app.post('/screenshots/:id/apply', async (c) => {
   const s = c.get('store');

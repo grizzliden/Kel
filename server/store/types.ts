@@ -1,6 +1,6 @@
 import type { Settings } from '../../shared/types.js';
 
-export type Table = 'events' | 'tasks' | 'errands' | 'messages' | 'attachments' | 'push_subs' | 'api_tokens' | 'recipes';
+export type Table = 'events' | 'tasks' | 'errands' | 'messages' | 'attachments' | 'push_subs' | 'api_tokens' | 'recipes' | 'wishes';
 
 export type Op = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'in' | 'isnull' | 'notnull';
 export interface Filter { field: string; op: Op; value: any }
@@ -51,6 +51,7 @@ export interface StoreFactory {
 export const TABLE_DEFAULTS: Record<Table, Record<string, any>> = {
   push_subs: { device: null },
   api_tokens: { last_used_at: null },
+  wishes: { subtitle: null, details: {}, status: 'want', my_rating: null, notes: null, source: 'manual' },
   recipes: { servings: null, time_min: null, ingredients: [], steps: [], tags: [], notes: null, source_url: null, favorite: false },
   events: { all_day: false, location: null, kind: 'event', status: 'confirmed', reminder_min: 30, notes: null, source: 'manual', errand_id: null, attachment_ids: [] },
   tasks: { kind: 'task', notes: null, due_at: null, done: false, checklist: [], location: null, source: 'manual' },
