@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { areaOf, type Task } from '../../shared/types';
 import { AreaSeg, useAreaFilter } from '../lib/area';
 import { BirthdaysView } from '../components/Birthdays';
+import { RecipesView } from '../components/Recipes';
 import { describeRecurrence } from '../../shared/recurrence';
 import { toLocalDate, toLocalTime, untilDay } from '../../shared/time';
 import { useApp } from '../App';
@@ -10,7 +11,7 @@ import { api, del, patch, post } from '../lib/api';
 
 export function TasksScreen({ initial }: { initial?: string }) {
   const { version, refresh, toast } = useApp();
-  const [kind, setKind] = useState<'task' | 'note' | 'done' | 'birthdays'>(initial === 'birthdays' ? 'birthdays' : 'task');
+  const [kind, setKind] = useState<'task' | 'note' | 'done' | 'birthdays' | 'recipes'>(initial === 'birthdays' ? 'birthdays' : initial === 'recipes' ? 'recipes' : 'task');
   const [items, setItems] = useState<Task[]>([]);
   const [text, setText] = useState('');
   const [due, setDue] = useState('');
@@ -45,10 +46,12 @@ export function TasksScreen({ initial }: { initial?: string }) {
         <button className={kind === 'note' ? 'on' : ''} onClick={() => setKind('note')}>Заметки</button>
         <button className={kind === 'done' ? 'on' : ''} onClick={() => setKind('done')}>Готово</button>
         <button className={kind === 'birthdays' ? 'on' : ''} onClick={() => setKind('birthdays')} aria-label="Дни рождения">🎂</button>
+        <button className={kind === 'recipes' ? 'on' : ''} onClick={() => setKind('recipes')} aria-label="Рецепты">🍳</button>
       </div>
       {kind === 'birthdays' && <BirthdaysView />}
-      {kind !== 'birthdays' && <AreaSeg value={af} onChange={setAf} />}
-      {kind !== 'done' && kind !== 'birthdays' && (
+      {kind === 'recipes' && <RecipesView />}
+      {kind !== 'birthdays' && kind !== 'recipes' && <AreaSeg value={af} onChange={setAf} />}
+      {kind !== 'done' && kind !== 'birthdays' && kind !== 'recipes' && (
         <form className="card" onSubmit={add}>
           <textarea className="input" rows={kind === 'note' ? 3 : 1} placeholder={kind === 'task' ? 'Быстрая задача (новая строка — пункт чек-листа)' : 'Заметка'} value={text} onChange={(e) => setText(e.target.value)} aria-label="Текст" />
           <div className="quickadd wrap" style={{ marginTop: 8 }}>
@@ -63,7 +66,7 @@ export function TasksScreen({ initial }: { initial?: string }) {
           </div>
         </form>
       )}
-      {kind !== 'birthdays' && (
+      {kind !== 'birthdays' && kind !== 'recipes' && (
       <div className="card">
         {!shown.length && <p className="empty">{kind === 'note' ? 'Заметок нет' : kind === 'done' ? 'Пока пусто' : 'Задач нет'}</p>}
         {shown.map((t) => {

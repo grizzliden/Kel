@@ -40,6 +40,17 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
     }
   }
 
+  // Рецепты
+  if (/^(запиши|сохрани|добавь)\s+рецепт/.test(t)) {
+    const body = text.replace(/^\s*(запиши|сохрани|добавь)\s+рецепт[:\s]*/i, '');
+    const r = await tool('save_recipe', { text: body.replace(/[:,;]\s*/g, '\n') });
+    return { reply: `Сохранил рецепт «${r.saved}»: ${r.ingredients} ингредиентов, ${r.steps} шагов.`, actions };
+  }
+  if (/что\s+приготовить|рецепт[ыа]?\s+(с|из)|найди\s+рецепт/.test(t)) {
+    const r = await tool('find_recipes', { query: t });
+    return { reply: r.recipes.length ? `Нашёл: ${r.recipes.slice(0, 5).map((x: any) => x.title + (x.time_min ? ` (${x.time_min} мин)` : '')).join(', ')}.` : 'В ваших рецептах такого нет.', actions };
+  }
+
   // Смены и пара
   if (/^(я\s+)?(закончил|закончила|освободил|освободилась|ушл[аи]? с работы|вышл[аи]? с работы)/.test(t) || /^(я\s+)?(начал|начала)\s+(смену|работу)/.test(t)) {
     const started = /начал/.test(t);

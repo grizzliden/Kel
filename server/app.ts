@@ -15,6 +15,8 @@ import { issueToken, storeForToken } from './tokens.js';
 import { buildIcal } from './ical.js';
 import { syncVehicleTasks } from './vehicles.js';
 import { acceptInvite, createInvite, markShift, partnerSchedule, unpair } from './partner.js';
+import { extractRecipe, recipeToShopping, saveRecipe } from './flows/recipes.js';
+import { searchRecipes, type Recipe } from '../shared/recipes.js';
 import { handleMessage, recentHistory } from './assistant/index.js';
 import { errandAction } from './assistant/tools.js';
 import { authenticate, checkPassword, issueLocalToken } from './auth.js';
@@ -68,7 +70,7 @@ app.use('*', bodyLimit({
   onError: (c) => c.json({ error: 'Слишком большой файл' }, 413),
 }));
 app.use('*', async (c, next) => {
-  const big = /^\/api\/(screenshots|stt)/.test(c.req.path);
+  const big = /^\/api\/(screenshots|stt|recipes\/import)/.test(c.req.path);
   const len = Number(c.req.header('content-length') ?? 0);
   if (!big && len > 256 * 1024) return c.json({ error: 'Слишком большой запрос' }, 413);
   await next();
@@ -247,6 +249,37 @@ app.post('/tokens', async (c) => {
 app.delete('/tokens/:id', async (c) => {
   await c.get('store').remove('api_tokens', c.req.param('id'));
   return c.json({ ok: true });
+});
+
+// Рецепты
+const IngredientZ = z.object({ name: z.string().min(1).max(120), qty: z.number().min(0).max(100000).nullable(), unit: z.string().max(20).nullable(), note: z.string().max(120).nullish() });
+const RecipeZ = z.object({
+  title: z.string().min(1).max(200), servings: z.number().int().min(1).max(100).nullable(), time_min: z.number().int().min(1).max(2880).nullable(),
+  ingredients: z.array(IngredientZ).max(80), steps: z.array(z.string().max(1000)).max(60), tags: z.array(z.string().max(30)).max(6),
+  notes: z.string().max(2000).nullable(), source_url: z.string().url().max(500).nullable().refine((u) => !u || /^https?:/i.test(u)),
+});
+app.get('/recipes', async (c) => {
+  const all = await c.get('store').list<Recipe>('recipes', { order: { field: 'updated_at', asc: false }, limit: 500 });
+  const q = c.req.query('q');
+  return c.json({ recipes: q ? searchRecipes(all, q) : all });
+});
+app.post('/recipes', async (c) => c.json({ recipe: await saveRecipe(c.get('store'), RecipeZ.parse(await c.req.json())) }));
+app.post('/recipes/import', async (c) => {
+  const b = z.object({
+    text: z.string().max(30000).optional(), url: z.string().url().max(500).refine((u) => /^https?:/i.test(u)).optional(),
+    image_base64: z.string().max(5_800_000).optional(), mime: z.enum(['image/jpeg', 'image/png', 'image/webp']).optional(),
+  }).refine((x) => x.text || x.url || x.image_base64, 'Нужен текст, ссылка или фото').parse(await c.req.json());
+  return c.json({ draft: await extractRecipe(b) });
+});
+app.patch('/recipes/:id', async (c) => {
+  const body = RecipeZ.partial().extend({ favorite: z.boolean().optional() }).parse(await c.req.json());
+  return c.json({ recipe: await c.get('store').update<Recipe>('recipes', c.req.param('id'), body) });
+});
+app.delete('/recipes/:id', async (c) => { await c.get('store').remove('recipes', c.req.param('id')); return c.json({ ok: true }); });
+app.post('/recipes/:id/shopping', async (c) => {
+  const { servings } = z.object({ servings: z.number().int().min(1).max(100).nullish() }).parse(await c.req.json().catch(() => ({})));
+  const r = await recipeToShopping(c.get('store'), c.req.param('id'), servings);
+  return c.json({ task: r.task, message: `Список покупок: ${r.count} поз.` });
 });
 
 // Пара
@@ -460,13 +493,17 @@ app.post('/screenshots', async (c) => {
   let error: string | null = null;
   // Если скрин прикрепляют к событию — распознавать не обязательно, но полезно
   try { extracted = await extractFromImage(body.image_base64, body.mime); } catch (e: any) { error = e.message; }
+  let recipe = null;
+  if ((extracted as any)?.kind === 'recipe' && body.mime !== 'application/pdf') {
+    try { recipe = await extractRecipe({ image_base64: body.image_base64, mime: body.mime }); } catch { /* не рецепт */ }
+  }
   // Минимизация: картинку храним только если её прикрепляют к событию; иначе — лишь распознанные данные
   const att = await s.insert<Attachment>('attachments', { mime: body.mime, data_base64: eventId ? body.image_base64 : '', extracted, event_id: eventId });
   if (eventId) {
     const ev = await s.get<CalendarEvent>('events', eventId);
     if (ev) await s.update('events', ev.id, { attachment_ids: [...ev.attachment_ids, att.id] });
   }
-  return c.json({ attachment_id: att.id, extracted, error });
+  return c.json({ attachment_id: att.id, extracted, error, recipe });
 });
 app.post('/screenshots/:id/apply', async (c) => {
   const s = c.get('store');

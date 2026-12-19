@@ -5,6 +5,8 @@ import { api, post } from '../lib/api';
 import { fileToBase64, imageToBase64, speakReply, stopSpeaking, unlockSpeech, startBrowserRecognition, startServerRecording, takePreStarted, voiceMode, type Recorder } from '../lib/voice';
 import { IconImage, IconMic, IconSend, IconStop } from './Icons';
 import { Sheet } from './Sheet';
+import { AddRecipe } from './Recipes';
+import type { RecipeDraft } from '../../shared/recipes';
 
 interface Msg { role: 'user' | 'assistant'; content: string; actions?: AssistantReply['actions']; engine?: string; model?: string }
 
@@ -17,7 +19,8 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
   const [partial, setPartial] = useState('');
-  const [shot, setShot] = useState<null | { id: string; extracted: any; error: string | null }>(null);
+  const [shot, setShot] = useState<null | { id: string; extracted: any; error: string | null; recipe?: RecipeDraft | null }>(null);
+  const [recipeDraft, setRecipeDraft] = useState<RecipeDraft | null>(null);
   const rec = useRef<Recorder | null>(null);
   const preRef = useRef<ReturnType<typeof takePreStarted> | undefined>(undefined);
   const endRef = useRef<HTMLDivElement>(null);
@@ -96,8 +99,8 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
     try {
       const img = f.type === 'application/pdf' ? await fileToBase64(f) : await imageToBase64(f);
       if (img.data.length > 5_700_000) { toast('Файл слишком большой (до ~4 МБ)'); return; }
-      const r = await post<{ attachment_id: string; extracted: any; error: string | null }>('/screenshots', { image_base64: img.data, mime: img.mime });
-      setShot({ id: r.attachment_id, extracted: r.extracted, error: r.error });
+      const r = await post<{ attachment_id: string; extracted: any; error: string | null; recipe?: RecipeDraft | null }>('/screenshots', { image_base64: img.data, mime: img.mime });
+      setShot({ id: r.attachment_id, extracted: r.extracted, error: r.error, recipe: r.recipe });
     } catch (e: any) { toast(e.message); } finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
   }
   async function applyShot(as: 'event' | 'task' | 'shifts') {
@@ -171,6 +174,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
                   {[shot.extracted.date, shot.extracted.time, shot.extracted.address, shot.extracted.amount != null ? `${shot.extracted.amount} ${shot.extracted.currency ?? '₪'}` : null, shot.extracted.deadline ? `срок ${shot.extracted.deadline}` : null].filter(Boolean).join(' · ')}
                 </p>
                 <div className="btns">
+                  {shot.recipe && <button className="btn primary" onClick={() => setRecipeDraft(shot.recipe!)}>🍳 Сохранить рецепт</button>}
                   {!!shot.extracted.shifts?.length && <button className="btn primary" onClick={() => applyShot('shifts')}>Добавить смены ({shot.extracted.shifts.length})</button>}
                   {shot.extracted.date && shot.extracted.kind === 'appointment' && <button className="btn primary" onClick={() => applyShot('event')}>В календарь</button>}
                   {(shot.extracted.action_required || shot.extracted.deadline || shot.extracted.kind !== 'appointment') && <button className={`btn ${shot.extracted.kind !== 'appointment' ? 'primary' : ''}`} onClick={() => applyShot('task')}>{shot.extracted.deadline ? 'Задача со сроком' : 'Как задачу'}</button>}
@@ -183,6 +187,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
         )}
         <div ref={endRef} />
       </div>
+      {recipeDraft && <AddRecipe initial={recipeDraft} onClose={() => setRecipeDraft(null)} onSaved={(r) => { setRecipeDraft(null); setShot(null); setMsgs((m) => [...m, { role: 'assistant', content: `Сохранил рецепт «${r.title}». Он в Задачах → 🍳.` }]); refresh(); }} />}
     </Sheet>
   );
 }

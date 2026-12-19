@@ -15,6 +15,8 @@ import { ageLabel, DEFAULT_REMIND, nextBirthday, parseBirthday, whenLabel, type 
 import { todayISODate } from '../../shared/time.js';
 import crypto from 'node:crypto';
 import { markShift, partnerSchedule } from '../partner.js';
+import { extractRecipe, recipeToShopping, saveRecipe } from '../flows/recipes.js';
+import { searchRecipes, type Recipe } from '../../shared/recipes.js';
 
 type Schema = Anthropic.Tool['input_schema'];
 const str = (description: string) => ({ type: 'string', description });
@@ -137,6 +139,13 @@ export const TOOL_DEFS: { name: string; description: string; input_schema: Schem
       required: ['action'],
     },
   },
+  {
+    name: 'save_recipe',
+    description: 'Сохранить рецепт. Если пользователь надиктовал или вставил рецепт — передай text целиком (разберётся сам) или уже разложенные поля. Если дал ссылку — url.',
+    input_schema: { type: 'object', properties: { text: str('Текст рецепта как есть'), url: str('Ссылка на рецепт') } },
+  },
+  { name: 'find_recipes', description: 'Найти рецепты по названию, метке или ингредиентам («что приготовить из курицы и риса»). Без запроса — последние.', input_schema: { type: 'object', properties: { query: str('Слова для поиска') } } },
+  { name: 'recipe_to_shopping', description: 'Добавить ингредиенты рецепта в список покупок (задача-чек-лист), с пересчётом на порции.', input_schema: { type: 'object', properties: { recipe_id: str('id рецепта'), servings: { type: 'integer' } }, required: ['recipe_id'] } },
   { name: 'shift_mark', description: 'Пользователь начал или закончил работу («я закончила», «начал смену»). Отмечает смену и сообщает партнёру (если пара и разрешено).', input_schema: { type: 'object', properties: { status: { type: 'string', enum: ['started', 'finished'] } }, required: ['status'] } },
   { name: 'partner_schedule', description: 'Смены партнёра (девушки/парня) за период и последняя отметка «начала/закончила». Для «когда она заканчивает?», «когда могу приехать?».', input_schema: { type: 'object', properties: { date_from: date, date_to: str('Последний день включительно, YYYY-MM-DD') }, required: ['date_from'] } },
   { name: 'find_errands', description: 'Поручения и их итоги: что сказали по телефону, что нашли. Для «что мне сказали в сервисе…».', input_schema: { type: 'object', properties: { query: str('Слова для поиска (необязательно)') } } },
@@ -281,6 +290,22 @@ export async function runTool(s: UserStore, name: string, input: any): Promise<T
         const h = nextBirthday(p, today)!;
         actions.push({ type: 'task_updated', id: p.id, label: `🎂 ${p.name}: ${h.date.slice(8)}.${h.date.slice(5, 7)}${h.age ? `, исполнится ${ageLabel(h.age)}` : ''} (${whenLabel(h.daysLeft)})` });
         return ok({ saved: p.name, next: h.date, when: whenLabel(h.daysLeft), turns: h.age });
+      }
+      case 'save_recipe': {
+        const d = await extractRecipe({ text: input.text, url: input.url });
+        const r = await saveRecipe(s, d);
+        actions.push({ type: 'note_created', id: r.id, label: `🍳 Рецепт: ${r.title} (${r.ingredients.length} ингр., ${r.steps.length} шагов)` });
+        return ok({ saved: r.title, id: r.id, ingredients: r.ingredients.length, steps: r.steps.length });
+      }
+      case 'find_recipes': {
+        const all = await s.list<Recipe>('recipes', { order: { field: 'updated_at', asc: false }, limit: 500 });
+        const hits = (input.query ? searchRecipes(all, input.query) : all).slice(0, 8);
+        return ok({ recipes: hits.map((r) => ({ id: r.id, title: r.title, time_min: r.time_min, servings: r.servings, tags: r.tags, ingredients: r.ingredients.map((i) => i.name) })) });
+      }
+      case 'recipe_to_shopping': {
+        const r = await recipeToShopping(s, input.recipe_id, input.servings);
+        actions.push({ type: 'task_created', id: r.task.id, label: `${r.task.title} — ${r.count} поз.` });
+        return ok({ task: r.task.title, items: r.count });
       }
       case 'shift_mark': {
         const r = await markShift(s, input.status === 'started' ? 'started' : 'finished');
