@@ -9,6 +9,12 @@ import { getStore } from './storeInstance.js';
 
 const port = Number(process.env.PORT ?? 8787);
 const root = new Hono();
+// Те же заголовки безопасности, что задаёт vercel.json для статики
+const vercelHeaders: { key: string; value: string }[] = JSON.parse(fs.readFileSync('vercel.json', 'utf8')).headers?.[0]?.headers ?? [];
+root.use('*', async (c, next) => {
+  await next();
+  if (!c.req.path.startsWith('/api/')) for (const h of vercelHeaders) c.header(h.key, h.value);
+});
 root.route('/', api);
 if (fs.existsSync('dist/index.html')) {
   root.use('/*', serveStatic({ root: './dist' }));

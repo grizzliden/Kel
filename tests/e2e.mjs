@@ -30,6 +30,12 @@ await page.goto(base);
 await page.getByLabel('Пароль').fill('test1234');
 await page.getByRole('button', { name: 'Войти' }).click();
 await page.getByRole('heading', { name: 'Сегодня' }).waitFor();
+// знакомство при первом входе
+if (await page.getByText('Давай познакомимся').waitFor({ timeout: 4000 }).then(() => true).catch(() => false)) {
+  await page.getByPlaceholder('Имя').fill('Тест');
+  await page.getByRole('button', { name: 'Начать' }).click();
+  await page.getByText('Давай познакомимся').waitFor({ state: 'hidden' });
+}
 log('вход: ok');
 await shot('01-today-empty');
 
@@ -54,6 +60,7 @@ await closeSheet();
 // 4. Календарь: событие перенесено на пятницу 18:00
 await page.getByRole('button', { name: 'Календарь' }).click();
 await page.getByRole('button', { name: 'Неделя' }).click();
+if (!(await page.getByText('Забрать машину').first().waitFor({ timeout: 2500 }).then(() => true).catch(() => false))) await page.getByLabel('Вперёд').click();
 await page.getByText('Забрать машину').first().waitFor();
 const weekText = await page.locator('main').innerText();
 log('неделя: «Забрать машину» в пятницу 18:00:', /ПЯТНИЦА[\s\S]*?18:00[\s\S]*?Забрать машину/.test(weekText));

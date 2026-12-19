@@ -187,3 +187,12 @@ describe('Calmark handoff: время выбрано на сайте', () => {
     process.env.CALMARK_MODE = 'test';
   });
 });
+
+describe('запасной день считается от основной даты', () => {
+  it('суббота: «на пятницу, если занято — воскресенье» → воскресенье после пятницы', async () => {
+    vi.setSystemTime(new Date('2026-12-19T08:00:00Z')); // суббота
+    await handleMessage(s, 'Запиши меня к Гасану на пятницу после 14:00. Если всё занято, покажи воскресенье');
+    const [e] = await errands();
+    expect(e.params.alt_date).toBe('2026-12-27');
+  });
+});

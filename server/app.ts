@@ -1,5 +1,8 @@
 // HTTP API (Hono). Один и тот же app работает локально (Node) и на Vercel.
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { secureHeaders } from 'hono/secure-headers';
+import { limitFor, publicError, rateLimit, safeEqual } from './security.js';
 import { z } from 'zod';
 import type { Attachment, CalendarEvent, Errand, Task } from '../shared/types.js';
 import { DEFAULT_SETTINGS } from '../shared/types.js';
@@ -43,9 +46,43 @@ const RecSchema = z.object({
 const SCOPE = z.enum(['one', 'all']).default('one');
 
 app.onError((err, c) => {
-  if (err instanceof z.ZodError) return c.json({ error: 'Некорректные данные', details: err.issues.map((i) => i.path.join('.') + ': ' + i.message) }, 400);
-  console.error(err);
-  return c.json({ error: err.message || 'Ошибка сервера' }, 500);
+  if (err instanceof z.ZodError) return c.json({ error: 'Некорректные данные', details: err.issues.slice(0, 5).map((i) => i.path.join('.') + ': ' + i.message) }, 400);
+  console.error(c.req.method, c.req.path, err instanceof Error ? err.message : err);
+  const msg = publicError(err);
+  return c.json({ error: msg }, msg.startsWith('Ошибка сервера') ? 500 : 400);
+});
+
+// Заголовки безопасности для всех ответов API
+app.use('*', secureHeaders({
+  contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+  strictTransportSecurity: 'max-age=63072000; includeSubDomains; preload',
+  referrerPolicy: 'no-referrer',
+  xFrameOptions: 'DENY',
+  crossOriginResourcePolicy: 'same-origin',
+}));
+app.use('*', async (c, next) => { await next(); c.header('Cache-Control', c.res.headers.get('Cache-Control') ?? 'no-store'); });
+
+// Размер запроса: скриншоты/аудио — до 8 МБ, остальное — до 256 КБ
+app.use('*', bodyLimit({
+  maxSize: 8 * 1024 * 1024,
+  onError: (c) => c.json({ error: 'Слишком большой файл' }, 413),
+}));
+app.use('*', async (c, next) => {
+  const big = /^\/api\/(screenshots|stt)/.test(c.req.path);
+  const len = Number(c.req.header('content-length') ?? 0);
+  if (!big && len > 256 * 1024) return c.json({ error: 'Слишком большой запрос' }, 413);
+  await next();
+});
+
+// Лимит частоты для дорогих и чувствительных маршрутов (по ключу/пользователю/IP)
+app.use('*', async (c, next) => {
+  const l = limitFor(c.req.path);
+  if (l) {
+    const who = c.req.header('authorization')?.slice(-24) || c.req.header('x-forwarded-for')?.split(',')[0] || 'anon';
+    const route = c.req.path.startsWith('/api/ical') ? '/api/ical' : c.req.path;
+    if (!rateLimit(`${route}|${who}`, l[0], l[1])) return c.json({ error: 'Слишком много запросов. Подождите немного.' }, 429);
+  }
+  await next();
 });
 
 // ---------- Публичное ----------
@@ -160,6 +197,7 @@ export async function tick() {
   } catch (e: any) {
     console.error('reminders:', e.message); // напр., миграция 0003 ещё не применена
   }
+  try { await getStore().purgeOld(new Date(Date.now() - 60 * 86400000).toISOString()); } catch (e: any) { console.error('purge:', e.message); }
   const due = await getStore().dueErrands(nowISO);
   let n = reminders;
   for (const d of due) {
@@ -172,12 +210,12 @@ export async function tick() {
 }
 
 app.post('/cron/tick', async (c) => {
-  if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.text('forbidden', 403);
+  if (!config.cronSecret || !safeEqual(c.req.header('authorization'), `Bearer ${config.cronSecret}`)) return c.text('forbidden', 403);
   return c.json({ processed: await tick() });
 });
 app.get('/cron/tick', async (c) => {
   // Vercel Cron делает GET с заголовком Authorization: Bearer $CRON_SECRET
-  if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.text('forbidden', 403);
+  if (!config.cronSecret || !safeEqual(c.req.header('authorization'), `Bearer ${config.cronSecret}`)) return c.text('forbidden', 403);
   return c.json({ processed: await tick() });
 });
 
@@ -422,7 +460,8 @@ app.post('/screenshots', async (c) => {
   let error: string | null = null;
   // Если скрин прикрепляют к событию — распознавать не обязательно, но полезно
   try { extracted = await extractFromImage(body.image_base64, body.mime); } catch (e: any) { error = e.message; }
-  const att = await s.insert<Attachment>('attachments', { mime: body.mime, data_base64: body.image_base64, extracted, event_id: eventId });
+  // Минимизация: картинку храним только если её прикрепляют к событию; иначе — лишь распознанные данные
+  const att = await s.insert<Attachment>('attachments', { mime: body.mime, data_base64: eventId ? body.image_base64 : '', extracted, event_id: eventId });
   if (eventId) {
     const ev = await s.get<CalendarEvent>('events', eventId);
     if (ev) await s.update('events', ev.id, { attachment_ids: [...ev.attachment_ids, att.id] });

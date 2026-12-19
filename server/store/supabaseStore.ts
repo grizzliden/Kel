@@ -89,6 +89,11 @@ export function createSupabaseStore(cfg: Cfg): StoreFactory {
       if (error) throw new Error(error.message);
       return (data ?? []).filter((e: any) => !e.recurrence && Date.parse(e.start_at) - e.reminder_min * 60000 <= now).map((e: any) => ({ user_id: e.user_id, id: e.id }));
     },
+    async purgeOld(beforeISO) {
+      const sb = needService();
+      await sb.from('messages').delete().lt('created_at', beforeISO);
+      await sb.from('attachments').delete().is('event_id', null).lt('created_at', beforeISO);
+    },
     async pushUsers() {
       const { data, error } = await needService().from('push_subs').select('user_id');
       if (error) return [];

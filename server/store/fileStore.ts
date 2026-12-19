@@ -94,6 +94,11 @@ export function createFileStore(file: string | null): StoreFactory {
         .filter((e) => { const st = Date.parse(e.start_at); return st > now - 15 * 60000 && st - e.reminder_min * 60000 <= now; })
         .map((e) => ({ user_id: e.user_id, id: e.id }));
     },
+    async purgeOld(beforeISO) {
+      db.messages = db.messages.filter((m) => m.created_at >= beforeISO);
+      db.attachments = db.attachments.filter((a) => a.event_id || a.created_at >= beforeISO);
+      persist();
+    },
     async pushUsers() {
       return [...new Set(db.push_subs.map((x) => x.user_id as string))];
     },

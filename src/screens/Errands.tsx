@@ -5,6 +5,7 @@ import { fmtRange, relativeDay, toLocalDate, toLocalTime } from '../../shared/ti
 import { useApp } from '../App';
 import { ModeChip, StatusChip } from '../components/Bits';
 import { api, post } from '../lib/api';
+import { safeHref } from '../lib/safe';
 
 export function ErrandsScreen({ focusId }: { focusId?: string }) {
   const { version } = useApp();
@@ -82,7 +83,7 @@ function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
       {e.summary && <p className="sum">{e.summary}</p>}
       {(!!e.options.length || e.handoff_url) && (
         <div className="btns">
-          {e.handoff_url && <a className={`btn ${e.status === 'needs_user_action' ? 'primary' : ''}`} href={e.handoff_url} target="_blank" rel="noopener noreferrer">Открыть Calmark</a>}
+          {safeHref(e.handoff_url) && <a className={`btn ${e.status === 'needs_user_action' ? 'primary' : ''}`} href={safeHref(e.handoff_url)} target="_blank" rel="noopener noreferrer">Открыть Calmark</a>}
           {e.options.map((o, i) => <button key={o.id} className={`btn ${e.status !== 'needs_user_action' && i === 0 ? 'primary' : ''}`} disabled={busy} onClick={() => reply(o.id)}>{o.label}</button>)}
           {canCancel && <button className="btn danger" disabled={busy} onClick={() => reply('cancel')}>Отменить</button>}
         </div>
@@ -97,7 +98,7 @@ function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
           {e.sources.map((s, i) => (
             <li key={i}>
               {s.kind === 'phone' ? '📞 ' : s.kind === 'web' ? '🔗 ' : s.kind === 'calmark' ? '✂️ ' : '🖼 '}
-              {s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a> : <b>{s.title}</b>}
+              {safeHref(s.url) ? <a href={safeHref(s.url)} target="_blank" rel="noopener noreferrer">{s.title}</a> : <b>{s.title}</b>}
               {s.note && <div className="sub" style={{ fontSize: 13 }}>{s.kind === 'phone' ? 'Подтверждено по телефону: ' : ''}{s.note}</div>}
             </li>
           ))}

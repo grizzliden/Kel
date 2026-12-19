@@ -83,7 +83,7 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
     const d = findDate(main, today);
     if (!d) return { reply: 'На какой день записать?', actions };
     const tm = findTime(main);
-    const alt = rest.length ? findDate(rest.join(' '), today) : null;
+    const alt = rest.length ? findDate(rest.join(' '), d.date) : null; // запасной день — после основной даты
     const master = /миш/.test(t) ? 'Misha' : /гасан/.test(t) ? 'Gasan' : undefined;
     const r = await tool('book_barber', { date: d.date, after: tm.after ?? tm.time ?? null, before: tm.before ?? null, master, alt_date: alt?.date ?? null });
     let reply = r.message as string;

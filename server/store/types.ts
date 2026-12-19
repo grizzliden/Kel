@@ -34,6 +34,8 @@ export interface StoreFactory {
   dueReminders(nowISO: string): Promise<{ user_id: string; id: string }[]>;
   /** Все серии повторов с напоминанием (для всех пользователей). До миграции 0004 — пусто. */
   recurringWithReminders(): Promise<any[]>;
+  /** Удалить старую историю чата и вложения без события (старше даты). */
+  purgeOld(beforeISO: string): Promise<void>;
   /** Пользователи, у которых включены push-уведомления. */
   pushUsers(): Promise<string[]>;
   /** Владелец личного ключа (Siri / календарь) по хэшу. */
