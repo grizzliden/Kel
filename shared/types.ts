@@ -115,6 +115,7 @@ export interface Settings {
   assistant_name: string;
   owner_name: string;
   speak_replies: boolean;
+  tts_voice: string; // голос озвучки (OpenAI); 'device' — встроенный голос iPhone
   home_address: string;
   work_address: string;
   parking_buffer_min: number;
@@ -133,6 +134,7 @@ export const DEFAULT_SETTINGS: Settings = {
   assistant_name: 'Кэл',
   owner_name: 'Денис',
   speak_replies: true,
+  tts_voice: 'ash',
   home_address: '',
   work_address: '',
   parking_buffer_min: 10,

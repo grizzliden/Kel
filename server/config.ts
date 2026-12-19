@@ -74,6 +74,11 @@ export function integrations(): IntegrationStatus[] {
       note: c.openaiKey ? `Серверное (${c.sttModel})` : c.sttTestText ? 'Тест: сервер возвращает фиксированный текст' : 'Встроенное распознавание Safari (Web Speech)',
     },
     {
+      key: 'tts', label: 'Голос Кэла',
+      mode: c.openaiKey ? 'live' : 'test',
+      note: c.openaiKey ? 'Нейросетевой голос OpenAI' : 'Встроенный голос iPhone',
+    },
+    {
       key: 'calmark', label: 'Calmark (барбер)',
       mode: c.calmarkMode === 'test' ? 'test' : 'live',
       note: c.calmarkMode === 'test'

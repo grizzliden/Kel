@@ -23,6 +23,7 @@ import { extractFromImage } from './flows/screenshot.js';
 import { alongTheWay, departure } from './flows/travel.js';
 import { twimlSayGather, twimlSayHangup, validTwilioSignature } from './integrations/twilio.js';
 import { sttAvailable, transcribe } from './integrations/stt.js';
+import { synthesize, ttsAvailable } from './integrations/tts.js';
 import { getStore } from './storeInstance.js';
 import type { UserStore } from './store/types.js';
 
@@ -54,6 +55,7 @@ app.get('/config', (c) =>
     supabaseUrl: config.useSupabase ? config.supabaseUrl : null,
     supabaseAnonKey: config.useSupabase ? config.supabaseAnonKey : null,
     serverStt: sttAvailable(),
+    serverTts: ttsAvailable(),
     integrations: integrations(),
   }),
 );
@@ -238,6 +240,7 @@ const SettingsSchema = z.object({
   assistant_name: z.string().min(1).max(40),
   owner_name: z.string().max(60),
   speak_replies: z.boolean(),
+  tts_voice: z.string().max(20),
   home_address: z.string().max(300),
   work_address: z.string().max(300),
   parking_buffer_min: z.number().int().min(0).max(120),
@@ -351,6 +354,14 @@ app.post('/assistant', async (c) => {
   return c.json(await handleMessage(c.get('store'), text));
 });
 app.get('/assistant/history', async (c) => c.json({ messages: await recentHistory(c.get('store'), 30) }));
+
+app.post('/tts', async (c) => {
+  if (!ttsAvailable()) return c.json({ error: 'Озвучка не настроена', fallback: 'device' }, 501);
+  const { text, voice } = z.object({ text: z.string().min(1).max(1500), voice: z.string().max(20).optional() }).parse(await c.req.json());
+  const st = await c.get('store').getSettings();
+  const audio = await synthesize(text, voice ?? st.tts_voice ?? 'ash');
+  return c.body(audio, 200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' });
+});
 
 app.post('/stt', async (c) => {
   if (!sttAvailable()) return c.json({ error: 'Серверное распознавание не настроено', fallback: 'browser' }, 501);

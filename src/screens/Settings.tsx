@@ -7,6 +7,7 @@ import { VehiclesEditor } from '../components/Vehicles';
 import { IconLeft } from '../components/Icons';
 import { api, post, signOut } from '../lib/api';
 import { enablePush, pushState, type PushState } from '../lib/push';
+import { speakReply, unlockSpeech } from '../lib/voice';
 
 export function SettingsScreen() {
   const { settings, setSettings, cfg, toast, goto } = useApp();
@@ -37,6 +38,19 @@ export function SettingsScreen() {
         <h2>Помощник</h2>
         <label className="field"><span>Имя помощника</span><input value={s.assistant_name} onChange={(e) => upd('assistant_name', e.target.value)} maxLength={40} /></label>
         <label className="field"><span>Как обращаться ко мне</span><input value={s.owner_name} onChange={(e) => upd('owner_name', e.target.value)} /></label>
+        {cfg.serverTts && (
+          <div className="field">
+            <span>Голос Кэла</span>
+            <div className="quickadd">
+              <select className="input" value={s.tts_voice} onChange={(e) => upd('tts_voice', e.target.value)}>
+                {[['ash', 'Ash — мужской, спокойный'], ['ballad', 'Ballad — мужской, мягкий'], ['onyx', 'Onyx — мужской, низкий'], ['echo', 'Echo — мужской'], ['verse', 'Verse — выразительный'],
+                  ['coral', 'Coral — женский, тёплый'], ['sage', 'Sage — женский, спокойный'], ['shimmer', 'Shimmer — женский'], ['nova', 'Nova — женский, бодрый'], ['alloy', 'Alloy — нейтральный'],
+                  ['device', 'Встроенный голос iPhone']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+              <button className="btn" onClick={() => { unlockSpeech(); void speakReply(`Привет, ${s.owner_name || 'это Кэл'}! Завтра в десять у тебя врач, выезжать в девять двадцать.`, { server: true, voice: s.tts_voice }); }}>▶︎</button>
+            </div>
+          </div>
+        )}
         <label className="row"><span className="main">Озвучивать ответы на голосовые команды</span><input type="checkbox" checked={s.speak_replies} onChange={(e) => upd('speak_replies', e.target.checked)} style={{ width: 24, height: 24 }} /></label>
       </div>
       <div className="card">

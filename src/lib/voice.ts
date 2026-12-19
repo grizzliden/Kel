@@ -1,5 +1,5 @@
 // Голосовой ввод: запись по кнопке → серверное распознавание; иначе — встроенное распознавание Safari.
-import { api } from './api';
+import { api, authHeader } from './api';
 
 export type VoiceMode = 'server' | 'browser' | 'none';
 
@@ -135,7 +135,8 @@ export function takePreStarted(): PreStarted | null {
 let ruVoice: SpeechSynthesisVoice | null = null;
 function pickVoice() {
   const vs = window.speechSynthesis?.getVoices() ?? [];
-  ruVoice = vs.find((v) => v.lang === 'ru-RU' && /milena|катя|katya/i.test(v.name)) ?? vs.find((v) => v.lang.startsWith('ru')) ?? null;
+  const ru = vs.filter((v) => v.lang.startsWith('ru'));
+  ruVoice = ru.find((v) => /premium|enhanced|улучш|расшир/i.test(v.name)) ?? ru.find((v) => /milena|катя|katya/i.test(v.name)) ?? ru[0] ?? null;
 }
 if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   pickVoice();
@@ -147,15 +148,67 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
  * Вызывать в onClick кнопки микрофона: беззвучная фраза «разблокирует» синтез для последующих ответов.
  */
 let speechUnlocked = false;
+let player: HTMLAudioElement | null = null;
+let currentUrl: string | null = null;
+
+/** Короткая тишина (WAV) — чтобы «разблокировать» воспроизведение звука на iOS в момент нажатия. */
+function silentWavUrl() {
+  const n = 800, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o: number, t: string) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 16000, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+
+/**
+ * iOS разрешает звук только если воспроизведение впервые запущено прямо в обработчике нажатия.
+ * Вызывать в onClick кнопки микрофона: «разблокирует» и встроенный синтез, и аудиоплеер для нейроголоса.
+ */
 export function unlockSpeech() {
-  if (speechUnlocked || !('speechSynthesis' in window)) return;
+  if (speechUnlocked) return;
   speechUnlocked = true;
+  try {
+    player ??= new Audio();
+    player.src = silentWavUrl();
+    void player.play().catch(() => {});
+  } catch { /* */ }
+  if (!('speechSynthesis' in window)) return;
   try {
     const u = new SpeechSynthesisUtterance(' ');
     u.volume = 0;
     u.lang = 'ru-RU';
     window.speechSynthesis.speak(u);
   } catch { /* */ }
+}
+
+export function stopSpeaking() {
+  try { player?.pause(); } catch { /* */ }
+  try { window.speechSynthesis?.cancel(); } catch { /* */ }
+}
+
+/** Озвучить ответ: нейроголос с сервера, при ошибке — встроенный голос iPhone. */
+export async function speakReply(text: string, opts: { server: boolean; voice?: string }) {
+  const clean = text.replace(/\[Тест\]\s*/g, 'Тест. ').replace(/⚠️[^\n]*/g, '').replace(/[«»"*_#]/g, '').trim();
+  if (!clean) return;
+  if (opts.server && opts.voice !== 'device') {
+    try {
+      const r = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+        body: JSON.stringify({ text: clean, voice: opts.voice }),
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      const blob = await r.blob();
+      if (currentUrl) URL.revokeObjectURL(currentUrl);
+      currentUrl = URL.createObjectURL(blob);
+      player ??= new Audio();
+      player.src = currentUrl;
+      await player.play();
+      return;
+    } catch { /* падаем на встроенный голос */ }
+  }
+  speak(clean);
 }
 
 export function speak(text: string) {

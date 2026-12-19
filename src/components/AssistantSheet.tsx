@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AssistantReply, ChatMessage } from '../../shared/types';
 import { useApp } from '../App';
 import { api, post } from '../lib/api';
-import { fileToBase64, imageToBase64, speak, unlockSpeech, startBrowserRecognition, startServerRecording, takePreStarted, voiceMode, type Recorder } from '../lib/voice';
+import { fileToBase64, imageToBase64, speakReply, stopSpeaking, unlockSpeech, startBrowserRecognition, startServerRecording, takePreStarted, voiceMode, type Recorder } from '../lib/voice';
 import { IconImage, IconMic, IconSend, IconStop } from './Icons';
 import { Sheet } from './Sheet';
 
@@ -58,7 +58,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
     try {
       const r = await post<AssistantReply>('/assistant', { text: clean });
       setMsgs((m) => [...m, { role: 'assistant', content: r.reply, actions: r.actions, engine: r.engine, model: r.model }]);
-      if (fromVoice && settings.speak_replies) speak(r.reply);
+      if (fromVoice && settings.speak_replies) void speakReply(r.reply, { server: cfg.serverTts, voice: settings.tts_voice });
       if (r.actions.length) refresh();
     } catch (e: any) {
       setMsgs((m) => [...m, { role: 'assistant', content: `Ошибка: ${e.message}` }]);
@@ -68,6 +68,7 @@ export function AssistantSheet({ onClose, startVoice }: { onClose: () => void; s
   async function startRec() {
     try {
       unlockSpeech();
+      stopSpeaking();
       rec.current = mode === 'server' ? await startServerRecording() : startBrowserRecognition(setPartial, () => stopRef.current());
       setRecording(true);
     } catch (e: any) {

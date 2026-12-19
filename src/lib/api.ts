@@ -6,6 +6,7 @@ export interface AppConfig {
   supabaseUrl: string | null;
   supabaseAnonKey: string | null;
   serverStt: boolean;
+  serverTts: boolean;
   integrations: IntegrationStatus[];
 }
 
@@ -41,6 +42,11 @@ async function token(): Promise<string | null> {
 }
 
 export async function isSignedIn() { return !!(await token()); }
+
+export async function authHeader(): Promise<Record<string, string>> {
+  const t = await token();
+  return t ? { Authorization: `Bearer ${t}` } : {};
+}
 
 export async function signIn(emailOrPassword: { email?: string; password: string }) {
   if (supabase) {
