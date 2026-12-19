@@ -1,0 +1,28 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { authenticate } from '../server/auth.js';
+
+afterEach(() => { vi.restoreAllMocks(); delete process.env.SUPABASE_URL; delete process.env.SUPABASE_ANON_KEY; delete process.env.ALLOWED_EMAILS; });
+
+async function withUser(u: { email: string; aal: string; hasMfa: boolean }) {
+  process.env.SUPABASE_URL = 'https://x.supabase.co';
+  process.env.SUPABASE_ANON_KEY = 'anon';
+  process.env.ALLOWED_EMAILS = 'me@example.com';
+  const sb = await import('../server/store/supabaseStore.js');
+  vi.spyOn(sb, 'verifySupabaseToken').mockResolvedValue({ id: 'u1', ...u });
+  return authenticate('Bearer t');
+}
+
+describe('двухфакторный вход', () => {
+  it('без второго фактора — обычный вход', async () => {
+    expect(await withUser({ email: 'me@example.com', aal: 'aal1', hasMfa: false })).toEqual({ id: 'u1', token: 't' });
+  });
+  it('фактор подключён, но вход только по паролю — нужен код', async () => {
+    expect(await withUser({ email: 'me@example.com', aal: 'aal1', hasMfa: true })).toMatchObject({ mfaRequired: true });
+  });
+  it('пароль + код — пускаем', async () => {
+    expect(await withUser({ email: 'me@example.com', aal: 'aal2', hasMfa: true })).toEqual({ id: 'u1', token: 't' });
+  });
+  it('чужой email не пускаем даже с кодом', async () => {
+    expect(await withUser({ email: 'other@example.com', aal: 'aal2', hasMfa: true })).toBeNull();
+  });
+});

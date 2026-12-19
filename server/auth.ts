@@ -48,7 +48,7 @@ export function checkPassword(password: string, ip: string): { ok: boolean; erro
   return { ok: true };
 }
 
-export async function authenticate(authHeader: string | undefined): Promise<{ id: string; token: string } | null> {
+export async function authenticate(authHeader: string | undefined): Promise<{ id: string; token: string; mfaRequired?: boolean } | null> {
   const token = authHeader?.replace(/^Bearer\s+/i, '');
   if (!token) return null;
   if (config.useSupabase) {
@@ -56,6 +56,8 @@ export async function authenticate(authHeader: string | undefined): Promise<{ id
     if (!user) return null;
     const allowed = config.allowedEmails;
     if (!allowed.length || !allowed.includes(user.email.toLowerCase())) return null; // закрытое приложение
+    // Подключён второй фактор — без кода (aal2) данные не отдаём
+    if (user.hasMfa && user.aal !== 'aal2') return { id: user.id, token, mfaRequired: true };
     return { id: user.id, token };
   }
   const u = verifyLocalToken(token);

@@ -7,7 +7,8 @@ import { Welcome } from './components/Welcome';
 import { IconCal, IconErrands, IconMic, IconStar, IconTasks, IconToday } from './components/Icons';
 import { WishesScreen } from './screens/Wishes';
 import { preStartVoice, unlockSpeech, voiceMode } from './lib/voice';
-import { api, isSignedIn, loadConfig, setUnauthorizedHandler, signIn, type AppConfig } from './lib/api';
+import { MfaPrompt } from './components/Mfa';
+import { mfaNeeded, setMfaHandler, api, isSignedIn, loadConfig, setUnauthorizedHandler, signIn, type AppConfig } from './lib/api';
 import { CalendarScreen } from './screens/Calendar';
 import { ErrandsScreen } from './screens/Errands';
 import { SettingsScreen } from './screens/Settings';
@@ -36,15 +37,18 @@ export function App() {
   const [cfg, setCfg] = useState<AppConfig | null>(null);
   const [cfgError, setCfgError] = useState('');
   const [authed, setAuthed] = useState<boolean | null>(null);
+  const [mfa, setMfa] = useState(false);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setAuthed(false));
-    loadConfig().then(async (c) => { setCfg(c); setAuthed(await isSignedIn()); }).catch((e) => setCfgError(e.message));
+    setUnauthorizedHandler(() => { setAuthed(false); setMfa(false); });
+    setMfaHandler(() => setMfa(true));
+    loadConfig().then(async (c) => { setCfg(c); const ok = await isSignedIn(); if (ok && (await mfaNeeded())) setMfa(true); setAuthed(ok); }).catch((e) => setCfgError(e.message));
   }, []);
 
   if (cfgError) return <div className="login"><h1>Кэл</h1><p className="err">{cfgError}</p><button className="btn" onClick={() => location.reload()}>Повторить</button></div>;
   if (!cfg || authed === null) return <div className="login"><p className="sub">Загрузка…</p></div>;
-  if (!authed) return <Login cfg={cfg} onDone={() => setAuthed(true)} />;
+  if (!authed) return <Login cfg={cfg} onDone={async () => { if (await mfaNeeded()) setMfa(true); setAuthed(true); }} />;
+  if (mfa) return <MfaPrompt onDone={() => setMfa(false)} />;
   return <Shell cfg={cfg} />;
 }
 

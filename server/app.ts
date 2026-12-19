@@ -259,6 +259,7 @@ app.get('/cron/tick', async (c) => {
 app.use('*', async (c, next) => {
   const u = await authenticate(c.req.header('authorization'));
   if (!u) return c.json({ error: 'Нужен вход' }, 401);
+  if (u.mfaRequired) return c.json({ error: 'Нужен код подтверждения', mfa_required: true }, 401);
   c.set('store', getStore().forUser(u.id, u.token));
   await next();
 });

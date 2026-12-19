@@ -32,6 +32,38 @@ export async function loadConfig(): Promise<AppConfig> {
 }
 
 export function setUnauthorizedHandler(fn: () => void) { onUnauthorized = fn; }
+let onMfa: () => void = () => {};
+export function setMfaHandler(fn: () => void) { onMfa = fn; }
+
+// ---------- Двухфакторный вход (Supabase MFA, TOTP) ----------
+export const mfaSupported = () => !!supabase;
+
+/** Нужен ли код для этой сессии (фактор есть, а вход пока только по паролю). */
+export async function mfaNeeded(): Promise<boolean> {
+  if (!supabase) return false;
+  const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  return data?.currentLevel === 'aal1' && data?.nextLevel === 'aal2';
+}
+export async function mfaFactors() {
+  if (!supabase) return [];
+  const { data } = await supabase.auth.mfa.listFactors();
+  return (data?.totp ?? []).filter((f) => f.status === 'verified');
+}
+export async function mfaEnroll() {
+  const { data, error } = await supabase!.auth.mfa.enroll({ factorType: 'totp', friendlyName: `Кэл ${new Date().toISOString().slice(0, 10)}` });
+  if (error) throw new Error(error.message);
+  return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
+}
+export async function mfaVerify(code: string, factorId?: string) {
+  const id = factorId ?? (await mfaFactors())[0]?.id;
+  if (!id) throw new Error('Второй фактор не подключён');
+  const { error } = await supabase!.auth.mfa.challengeAndVerify({ factorId: id, code: code.trim() });
+  if (error) throw new Error(/invalid|incorrect/i.test(error.message) ? 'Неверный код' : error.message);
+}
+export async function mfaUnenroll(factorId: string) {
+  const { error } = await supabase!.auth.mfa.unenroll({ factorId });
+  if (error) throw new Error(error.message);
+}
 
 async function token(): Promise<string | null> {
   if (supabase) {
@@ -53,6 +85,7 @@ export async function signIn(emailOrPassword: { email?: string; password: string
     const { error } = await supabase.auth.signInWithPassword({ email: emailOrPassword.email ?? '', password: emailOrPassword.password });
     if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Неверный email или пароль' : error.message);
     // проверка, что email в списке разрешённых
+    if (await mfaNeeded()) return; // дальше — экран кода
     try { await api('/me'); } catch (e) { await supabase.auth.signOut(); throw new Error('Этот аккаунт не допущен к приложению'); }
     return;
   }
@@ -80,8 +113,9 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
   }).catch((e) => {
     throw new Error(e.name === 'AbortError' ? 'Сервер не ответил за 90 секунд' : 'Нет связи с сервером');
   }).finally(() => clearTimeout(timer));
-  if (r.status === 401) { onUnauthorized(); throw new Error('Нужен вход'); }
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && j.mfa_required) { onMfa(); throw new Error('Нужен код подтверждения'); }
+  if (r.status === 401) { onUnauthorized(); throw new Error('Нужен вход'); }
   if (!r.ok) throw Object.assign(new Error(j.error ?? `Ошибка ${r.status}`), { status: r.status, body: j });
   return j as T;
 }

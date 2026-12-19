@@ -133,5 +133,9 @@ export async function verifySupabaseToken(url: string, anonKey: string, token: s
   const sb = createClient(url, anonKey, { auth: { persistSession: false } });
   const { data, error } = await sb.auth.getUser(token);
   if (error || !data.user) return null;
-  return { id: data.user.id, email: data.user.email ?? '' };
+  // Уровень входа (aal1 — пароль, aal2 — пароль + код). Токен уже проверен getUser, поэтому читаем его поле.
+  let aal = 'aal1';
+  try { aal = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).aal ?? 'aal1'; } catch { /* */ }
+  const hasMfa = (data.user.factors ?? []).some((f: any) => f.status === 'verified');
+  return { id: data.user.id, email: data.user.email ?? '', aal, hasMfa };
 }

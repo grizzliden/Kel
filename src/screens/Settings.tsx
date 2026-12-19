@@ -4,6 +4,7 @@ import { useApp } from '../App';
 import { ModeChip } from '../components/Bits';
 import { SiriAndCalendar } from '../components/Integrations';
 import { PartnerSettings } from '../components/Partner';
+import { MfaSettings } from '../components/Mfa';
 import { VehiclesEditor } from '../components/Vehicles';
 import { IconLeft } from '../components/Icons';
 import { api, post, signOut } from '../lib/api';
@@ -69,6 +70,7 @@ export function SettingsScreen() {
           {push === 'on' && <button className="btn" onClick={async () => { try { setPush(await enablePush()); toast('Подписка обновлена'); } catch (e: any) { toast(e.message); } }}>Переподключить</button>}
         </div>
       </div>
+      <MfaSettings />
       <PartnerSettings />
       <SiriAndCalendar />
       <div className="card">
