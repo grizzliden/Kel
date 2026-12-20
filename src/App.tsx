@@ -12,7 +12,7 @@ import { RecipesView } from './components/Recipes';
 import { BirthdaysView } from './components/Birthdays';
 import { preStartVoice, unlockSpeech, voiceMode } from './lib/voice';
 import { MfaPrompt } from './components/Mfa';
-import { mfaNeeded, setMfaHandler, api, isSignedIn, loadConfig, setUnauthorizedHandler, signIn, type AppConfig } from './lib/api';
+import { mfaNeeded, setMfaHandler, api, apiSWR, isSignedIn, loadConfig, setUnauthorizedHandler, signIn, type AppConfig } from './lib/api';
 import { CalendarScreen } from './screens/Calendar';
 import { SettingsScreen } from './screens/Settings';
 import { TasksScreen } from './screens/Tasks';
@@ -93,9 +93,9 @@ function Shell({ cfg }: { cfg: AppConfig }) {
   const [attention, setAttention] = useState(0);
   const [loaded, setLoaded] = useState(false);
 
-  useEffect(() => { api<{ settings: Settings }>('/me').then((r) => { setSettings(r.settings); setLoaded(true); }).catch(() => {}); }, []);
+  useEffect(() => { apiSWR<{ settings: Settings }>('/me', (r) => { setSettings(r.settings); setLoaded(true); }).catch(() => {}); }, []);
   useEffect(() => {
-    api<{ errands: any[] }>('/errands').then((r) => setAttention(r.errands.filter((e) => ['needs_confirmation', 'needs_user_action', 'slot_found'].includes(e.status)).length)).catch(() => {});
+    apiSWR<{ errands: any[] }>('/errands', (r) => setAttention(r.errands.filter((e) => ['needs_confirmation', 'needs_user_action', 'slot_found'].includes(e.status)).length)).catch(() => {});
   }, [version]);
 
   const goto = useCallback((t: GotoTarget, a?: string) => {

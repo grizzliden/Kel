@@ -33,7 +33,10 @@ export async function handleMessage(s: UserStore, text: string): Promise<Assista
   const clean = text.trim().slice(0, 4000);
   if (!clean) return { reply: 'Не расслышал. Повторите, пожалуйста.', actions: [], engine: 'local' };
   const history = await recentHistory(s);
-  await s.insert('messages', { role: 'user', content: clean, meta: {} });
+  // Сохраняем реплику параллельно с работой ИИ (порядок сохраняется: ответ пишется после неё)
+  const userSaved = s.insert('messages', { role: 'user', content: clean, meta: {} });
+  userSaved.catch(() => {}); // ошибка всплывёт в save()
+  const save = async (row: Record<string, any>) => { await userSaved; await s.insert('messages', row); };
 
   let out: AssistantReply;
   if (config.anthropicKey) {
@@ -49,26 +52,24 @@ export async function handleMessage(s: UserStore, text: string): Promise<Assista
         r = await runClaude(s, clean, history, 'hard');
       }
       out = { reply: r.reply, actions: r.actions, engine: 'claude', model: r.model };
-      await s.insert('messages', { role: 'assistant', content: out.reply, meta: { engine: 'claude', actions: out.actions, tier, model: r.model } });
+      await save({ role: 'assistant', content: out.reply, meta: { engine: 'claude', actions: out.actions, tier, model: r.model } });
       return out;
     } catch (e: any) {
       console.error('Claude error:', e.message);
       if (e.actions?.length) {
         out = { reply: `Часть сделал, но ИИ прервался: ${e.message}. Проверьте результат.`, actions: e.actions, engine: 'claude' };
-        await s.insert('messages', { role: 'assistant', content: out.reply, meta: { engine: 'claude', actions: out.actions } });
+        await save({ role: 'assistant', content: out.reply, meta: { engine: 'claude', actions: out.actions } });
         return out;
       }
       const r = await runLocal(s, clean, history);
       out = { reply: `${r.reply}\n\n⚠️ ИИ недоступен (${explainAiError(e)}) — ответил локальный разбор.`, actions: r.actions, engine: 'local', pending: !!r.pending };
-      await s.insert('messages', { role: 'assistant', content: out.reply, meta: { engine: 'local', actions: out.actions, pending: r.pending } });
+      await save({ role: 'assistant', content: out.reply, meta: { engine: 'local', actions: out.actions, pending: r.pending } });
       return out;
     }
   } else {
     const r = await runLocal(s, clean, history);
     out = { reply: r.reply, actions: r.actions, engine: 'local', pending: !!r.pending };
-    await s.insert('messages', { role: 'assistant', content: out.reply, meta: { engine: 'local', actions: out.actions, pending: r.pending } });
+    await save({ role: 'assistant', content: out.reply, meta: { engine: 'local', actions: out.actions, pending: r.pending } });
     return out;
   }
-  await s.insert('messages', { role: 'assistant', content: out.reply, meta: { engine: out.engine, actions: out.actions } });
-  return out;
 }

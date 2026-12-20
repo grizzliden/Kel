@@ -7,7 +7,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { TaskRow } from '../components/TaskRow';
 import { IconTile, LinkBtn, SectionHeader, TitleRow } from '../components/Ui';
 import { Sheet } from '../components/Sheet';
-import { api } from '../lib/api';
+import { api, apiSWR, cachedValue } from '../lib/api';
 import { UpcomingBirthdays } from '../components/Birthdays';
 import { ShiftAndPartner } from '../components/Partner';
 
@@ -41,9 +41,9 @@ export function TodayScreen() {
   const today = todayISODate();
 
   useEffect(() => {
-    api<Today>('/today').then(setD).catch((e) => setErr(e.message));
-    api<{ tasks: Task[] }>('/tasks').then((r) => setTasks(r.tasks.filter((t) => t.kind === 'task' && !t.done && (!t.due_at || toLocalDate(t.due_at) <= today)).slice(0, 4))).catch(() => {});
-    api<{ suggestions: any[] }>(`/along?date=${today}`).then((r) => setAlong(r.suggestions)).catch(() => {});
+    apiSWR<Today>('/today', setD).catch((e) => { if (!cachedValue('/today')) setErr(e.message); });
+    apiSWR<{ tasks: Task[] }>('/tasks', (r) => setTasks(r.tasks.filter((t) => t.kind === 'task' && !t.done && (!t.due_at || toLocalDate(t.due_at) <= today)).slice(0, 4))).catch(() => {});
+    apiSWR<{ suggestions: any[] }>(`/along?date=${today}`, (r) => setAlong(r.suggestions)).catch(() => {});
   }, [version, today]);
 
   const upcoming = d?.events.filter((e) => !e.all_day && Date.parse(e.end_at) > Date.now()) ?? [];

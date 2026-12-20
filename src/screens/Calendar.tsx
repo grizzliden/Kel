@@ -6,7 +6,7 @@ import { useApp } from '../App';
 import { Icon, type IconName } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { Bidi, Empty, Filters, IconBtn, LinkBtn, TitleRow } from '../components/Ui';
-import { api } from '../lib/api';
+import { api, apiSWR } from '../lib/api';
 import { useAreaFilter, type AreaFilter } from '../lib/area';
 
 type View = 'day' | 'week' | 'month';
@@ -55,8 +55,8 @@ export function CalendarScreen({ initialDate }: { initialDate?: string }) {
   useEffect(() => {
     const from = dayBounds(range[0]).from;
     const to = dayBounds(range[1]).to;
-    api<{ events: CalendarEvent[] }>(`/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).then((r) => setEvents(r.events)).catch(() => {});
-    api<{ days: Record<string, JDay> }>(`/local?from=${range[0]}&to=${range[1]}`).then((r) => setJdays(r.days ?? {})).catch(() => {});
+    apiSWR<{ events: CalendarEvent[] }>(`/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, (r) => setEvents(r.events)).catch(() => {});
+    apiSWR<{ days: Record<string, JDay> }>(`/local?from=${range[0]}&to=${range[1]}`, (r) => setJdays(r.days ?? {})).catch(() => {});
     if (settings.partner) api<{ partner: { name: string; shifts: any[] } | null }>(`/partner/schedule?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`)
       .then((r) => setPartnerEvents((r.partner?.shifts ?? []).map((x) => ({ ...x, id: `p:${x.id}`, title: `${r.partner!.name}: смена`, kind: 'partner', all_day: false, location: null, recurrence: null } as any)))).catch(() => {});
   }, [range[0], range[1], version]);

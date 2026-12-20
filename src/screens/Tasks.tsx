@@ -5,7 +5,7 @@ import { useApp } from '../App';
 import { Icon } from '../components/Icon';
 import { TaskRow } from '../components/TaskRow';
 import { Empty, Filters, IconBtn, SectionHeader, Segments, TitleRow } from '../components/Ui';
-import { api, post } from '../lib/api';
+import { api, apiSWR, post } from '../lib/api';
 import { useAreaFilter, type AreaFilter } from '../lib/area';
 import { ErrandsScreen } from './Errands';
 
@@ -46,7 +46,7 @@ function TaskList() {
   const [rep, setRep] = useState('');
   const [area, setArea] = useState<Area>('personal');
   useEffect(() => { if (af !== 'all') setArea(af); }, [af]);
-  useEffect(() => { api<{ tasks: Task[] }>('/tasks?all=1').then((r) => setItems(r.tasks)).catch(() => setItems([])); }, [version]);
+  useEffect(() => { apiSWR<{ tasks: Task[] }>('/tasks?all=1', (r) => setItems(r.tasks)).catch(() => setItems([])); }, [version]);
 
   const today = todayISODate();
   const list = (items ?? []).filter((t) => t.kind === 'task').filter(matchArea);

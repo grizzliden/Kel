@@ -103,7 +103,7 @@ export function VoiceScreen({ onClose, startVoice }: { onClose: () => void; star
   async function startRec() {
     try {
       unlockSpeech(); stopSpeaking(); setReply(null); setSaid(''); setTyping(false);
-      rec.current = mode === 'server' ? await startServerRecording() : startBrowserRecognition(setPartial, () => stopRef.current());
+      rec.current = mode === 'server' ? await startServerRecording(() => stopRef.current()) : startBrowserRecognition(setPartial, () => stopRef.current());
       setRecording(true);
     } catch (e: any) { micError(e); }
   }

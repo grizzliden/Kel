@@ -48,11 +48,30 @@ export function checkPassword(password: string, ip: string): { ok: boolean; erro
   return { ok: true };
 }
 
+// Проверенные токены Supabase — на минуту в памяти, чтобы не ходить в Supabase Auth на каждый запрос.
+// Ключ — хэш токена (сам токен не храним), срок — не дольше exp токена.
+const verified = new Map<string, { until: number; user: Awaited<ReturnType<typeof verifySupabaseToken>> }>();
+const AUTH_CACHE_MS = 60_000;
+export const clearAuthCache = () => verified.clear();
+async function cachedSupabaseUser(token: string) {
+  const key = crypto.createHash('sha256').update(token).digest('base64url');
+  const hit = verified.get(key);
+  if (hit && hit.until > Date.now()) return hit.user;
+  const user = await verifySupabaseToken(config.supabaseUrl, config.supabaseAnonKey, token);
+  if (user) {
+    let exp = Infinity;
+    try { exp = Number(JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).exp) * 1000 || Infinity; } catch { /* */ }
+    if (verified.size > 500) verified.clear();
+    verified.set(key, { until: Math.min(Date.now() + AUTH_CACHE_MS, exp), user });
+  }
+  return user;
+}
+
 export async function authenticate(authHeader: string | undefined): Promise<{ id: string; token: string; mfaRequired?: boolean } | null> {
   const token = authHeader?.replace(/^Bearer\s+/i, '');
   if (!token) return null;
   if (config.useSupabase) {
-    const user = await verifySupabaseToken(config.supabaseUrl, config.supabaseAnonKey, token);
+    const user = await cachedSupabaseUser(token);
     if (!user) return null;
     const allowed = config.allowedEmails;
     if (!allowed.length || !allowed.includes(user.email.toLowerCase())) return null; // закрытое приложение

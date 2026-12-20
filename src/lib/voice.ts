@@ -30,8 +30,11 @@ function meter(stream: MediaStream) {
   } catch { return { level: () => 0, close: () => {} }; }
 }
 
-/** Запись по кнопке. stop() возвращает распознанный текст. */
-export async function startServerRecording(): Promise<Recorder> {
+/**
+ * Запись с микрофона. stop() возвращает распознанный текст.
+ * onSilence — вызывается, когда человек договорил (после речи ~1,1 с тишины): не нужно жать «стоп».
+ */
+export async function startServerRecording(onSilence?: () => void): Promise<Recorder> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((m) => MediaRecorder.isTypeSupported?.(m)) ?? '';
   const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
@@ -39,7 +42,21 @@ export async function startServerRecording(): Promise<Recorder> {
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   rec.start(250);
   const m = meter(stream);
-  const release = () => { m.close(); stream.getTracks().forEach((t) => t.stop()); };
+  let vad: ReturnType<typeof setInterval> | null = null;
+  if (onSilence) {
+    // Порог подстраивается под шум комнаты; без речи запись сама не прерывается
+    let floor = 1, loud = 0, quiet = 0, spoke = false, ticks = 0;
+    vad = setInterval(() => {
+      const l = m.level(); ticks++;
+      if (ticks <= 5) { floor = Math.min(floor, l); return; }
+      const thr = Math.max(0.07, Math.min(floor, 0.2) * 2.5);
+      if (l > thr) { loud++; quiet = 0; if (loud >= 3) spoke = true; }
+      else { loud = 0; if (spoke && ++quiet >= 11) { stopVad(); onSilence(); } }
+      if (ticks > 600) { stopVad(); onSilence(); } // не дольше минуты
+    }, 100);
+  }
+  const stopVad = () => { if (vad) clearInterval(vad); vad = null; };
+  const release = () => { stopVad(); m.close(); stream.getTracks().forEach((t) => t.stop()); };
   return {
     level: m.level,
     cancel: () => { try { rec.stop(); } catch { /* */ } release(); },
@@ -134,7 +151,7 @@ export function preStartVoice(mode: VoiceMode) {
   const hooks = { partial: (_t: string) => {}, autoEnd: () => {} };
   try {
     const rec = mode === 'server'
-      ? startServerRecording()
+      ? startServerRecording(() => hooks.autoEnd())
       : Promise.resolve(startBrowserRecognition((t) => hooks.partial(t), () => hooks.autoEnd()));
     rec.catch(() => {});
     preStarted = { rec, hooks };
@@ -201,8 +218,39 @@ export function unlockSpeech() {
 }
 
 export function stopSpeaking() {
+  speakToken++;
   try { player?.pause(); } catch { /* */ }
   try { window.speechSynthesis?.cancel(); } catch { /* */ }
+}
+
+let speakToken = 0;
+
+/** Первая фраза (если она не слишком короткая) и остаток. */
+export function splitFirst(text: string): [string, string] {
+  const re = /[.!?…](?=\s)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const cut = m.index + 1;
+    if (cut >= 25) return cut >= text.length - 15 ? [text, ''] : [text.slice(0, cut).trim(), text.slice(cut).trim()];
+  }
+  return [text, ''];
+}
+
+async function playBlob(blob: Blob) {
+  if (currentUrl) URL.revokeObjectURL(currentUrl);
+  currentUrl = URL.createObjectURL(blob);
+  player ??= new Audio();
+  player.src = currentUrl;
+  await player.play();
+}
+
+function ended(): Promise<void> {
+  return new Promise((resolve) => {
+    if (!player || player.paused || player.ended) return resolve();
+    const done = () => { player?.removeEventListener('ended', done); player?.removeEventListener('pause', done); resolve(); };
+    player.addEventListener('ended', done);
+    player.addEventListener('pause', done);
+  });
 }
 
 /** Озвучить ответ: нейроголос с сервера, при ошибке — встроенный голос iPhone. */
@@ -211,18 +259,28 @@ export async function speakReply(text: string, opts: { server: boolean; voice?: 
   if (!clean) return;
   if (opts.server && opts.voice !== 'device') {
     try {
-      const r = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-        body: JSON.stringify({ text: clean, voice: opts.voice }),
-      });
-      if (!r.ok) throw new Error(String(r.status));
-      const blob = await r.blob();
-      if (currentUrl) URL.revokeObjectURL(currentUrl);
-      currentUrl = URL.createObjectURL(blob);
-      player ??= new Audio();
-      player.src = currentUrl;
-      await player.play();
+      // Первую фразу озвучиваем отдельно: она короткая и готова быстрее — Кэл начинает говорить раньше,
+      // а остальное в это время уже синтезируется.
+      const [first, rest] = splitFirst(clean);
+      const fetchAudio = async (t: string) => {
+        const r = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+          body: JSON.stringify({ text: t, voice: opts.voice }),
+        });
+        if (!r.ok) throw new Error(String(r.status));
+        return r.blob();
+      };
+      const token = ++speakToken;
+      const a = fetchAudio(first);
+      const b = rest ? fetchAudio(rest) : null;
+      b?.catch(() => {});
+      await playBlob(await a);
+      if (b && token === speakToken) {
+        const blob = await b;
+        await ended();
+        if (token === speakToken) await playBlob(blob);
+      }
       return;
     } catch { /* падаем на встроенный голос */ }
   }

@@ -27,7 +27,8 @@ const SYSTEM = `Ты — личный голосовой помощник пол
 Время: часовой пояс Asia/Jerusalem, неделя начинается в воскресенье, время в 24-часовом формате. В Израиле выходные — пятница вечер и суббота.
 
 Как работать:
-- Действуй через инструменты: создавай и переноси события, задачи, заметки. Не говори «сделал», пока инструмент не вернул успех.
+- Действуй через инструменты: создавай и переноси события, задачи, заметки.
+- Скорость важна. Если в этом шаге вызываешь только create_event, create_task, create_note, complete_task, shift_mark, save_wish или mark_wish — в том же ответе напиши итоговое подтверждение в прошедшем времени («Записал стрижку на пятницу в 18:00»): его покажут, только если всё прошло успешно; при ошибке или конфликте ты получишь результат и поправишь ответ. В остальных случаях не говори «сделал», пока инструмент не вернул успех.
 - Одно сообщение может содержать несколько дел: разложи их. Конкретное время/встреча → событие (create_event). «Сделать до …» без встречи → задача со сроком. «Нужно позвонить…» в списке дел → задача (а «Позвони в …» как прямое поручение → call_business). Информация без действия → заметка.
 - Расплывчатое время: «утром» 09:00, «днём» 13:00, «вечером» 19:00, если пользователь не уточнил иначе. «В четверг» — ближайший четверг (сегодня, если сегодня четверг и время не прошло). «До пятницы» — срок в конце пятницы.
 - «После работы»: вызови get_shift_end на этот день. Если смены нет — спроси одним коротким вопросом, во сколько он заканчивает, и ничего не создавай, пока не ответит.
@@ -59,11 +60,21 @@ ${settings.call_price_limit ? `Лимит цены по умолчанию дл�
 ${outlookText ? `Шаббат, праздники и погода (${settings.city}):\n${outlookText}\nНе назначай встречи с фирмами на шаббат и йом тов; в пятницу и канун праздника учитывай короткий день.` : ''}`;
 }
 
+const FAST_TOOLS = new Set(['create_event', 'create_task', 'create_note', 'complete_task', 'shift_mark', 'save_wish', 'mark_wish']);
+const PREAMBLE = /^(сейчас|секунд|минут|давай|добавляю|создаю|записываю|проверю|проверяю|смотрю|ищу|отмечаю)/i;
+
 export async function runClaude(s: UserStore, text: string, history: ChatMessage[], tier: Tier = 'hard') {
   const model = config.modelFor(tier);
-  const settings = await s.getSettings();
   const today = todayISODate();
-  const upcoming = (await listEvents(s, dayBounds(today).from, dayBounds(addDays(today, 7)).to)).slice(0, 25).map(describeEvent);
+  // Всё для контекста — параллельно: каждый запрос к базе или погоде иначе добавляет задержку
+  const [settings, evs, pt, mt] = await Promise.all([
+    s.getSettings(),
+    listEvents(s, dayBounds(today).from, dayBounds(addDays(today, 7)).to),
+    partnerContext(s),
+    openMessagesContext(s).catch(() => ''),
+  ]);
+  const upcoming = evs.slice(0, 25).map(describeEvent);
+  const olP = outlook(settings.city, today).catch(() => ({ text: '' }));
 
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [];
   for (const m of history) {
@@ -73,9 +84,7 @@ export async function runClaude(s: UserStore, text: string, history: ChatMessage
   }
   if (messages[0]?.role === 'assistant') messages.shift();
   if (messages.length && messages[messages.length - 1].role === 'user') messages.pop();
-  const ol = await outlook(settings.city, today).catch(() => ({ text: '' }));
-  const pt = await partnerContext(s);
-  const mt = await openMessagesContext(s).catch(() => '');
+  const ol = await olP;
   messages.push({ role: 'user', content: [{ type: 'text', text: contextBlock(settings, upcoming, ol.text, pt, mt) }, { type: 'text', text }] });
 
   const tools = TOOL_DEFS.map((t, i) => (i === TOOL_DEFS.length - 1 ? { ...t, cache_control: { type: 'ephemeral' as const } } : t));
@@ -107,11 +116,17 @@ export async function runClaude(s: UserStore, text: string, history: ChatMessage
 
     messages.push({ role: 'assistant', content: res.content as any });
     const results: Anthropic.Beta.Messages.BetaToolResultBlockParam[] = [];
+    let clean = true;
     for (const tu of toolUses) {
       const r = await runTool(s, tu.name, tu.input);
       actions.push(...r.actions);
       results.push({ type: 'tool_result', tool_use_id: tu.id, content: r.content, is_error: r.isError });
+      if (r.isError || !FAST_TOOLS.has(tu.name) || /"conflicts":\[\{/.test(r.content)) clean = false;
     }
+    // Простая запись (создать/отметить) прошла без ошибок и конфликтов, а подтверждение уже написано —
+    // второй вызов модели не нужен: экономит 1–2 секунды.
+    const said = textOf(res);
+    if (clean && said && !PREAMBLE.test(said)) { finalText = said; break; }
     messages.push({ role: 'user', content: results });
   }
   return { reply: finalText || 'Готово.', actions, model };

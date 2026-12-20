@@ -20,10 +20,21 @@ const safeLS = {
   del: (k: string) => { try { localStorage.removeItem(k); } catch { /* */ } },
 };
 
-export async function loadConfig(): Promise<AppConfig> {
+const CFG_KEY = 'kel:cfg';
+async function fetchConfig(): Promise<AppConfig> {
   const r = await fetch('/api/config');
   if (!r.ok) throw new Error('Сервер недоступен');
   const cfg = (await r.json()) as AppConfig;
+  safeLS.set(CFG_KEY, JSON.stringify(cfg));
+  return cfg;
+}
+
+/** Настройки сервера: при повторном запуске — сразу из памяти телефона, а свежие подтягиваются в фоне. */
+export async function loadConfig(): Promise<AppConfig> {
+  let cfg: AppConfig | null = null;
+  try { cfg = JSON.parse(safeLS.get(CFG_KEY) ?? 'null'); } catch { /* */ }
+  if (cfg) void fetchConfig().catch(() => {});
+  else cfg = await fetchConfig();
   if (cfg.authMode === 'supabase' && cfg.supabaseUrl && cfg.supabaseAnonKey) {
     const { createClient } = await import('@supabase/supabase-js');
     supabase = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } });
@@ -98,6 +109,7 @@ export async function signIn(emailOrPassword: { email?: string; password: string
 export async function signOut() {
   if (supabase) await supabase.auth.signOut();
   safeLS.del(TOKEN_KEY);
+  clearCache();
   onUnauthorized();
 }
 
@@ -115,7 +127,7 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
   }).finally(() => clearTimeout(timer));
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && j.mfa_required) { onMfa(); throw new Error('Нужен код подтверждения'); }
-  if (r.status === 401) { onUnauthorized(); throw new Error('Нужен вход'); }
+  if (r.status === 401) { clearCache(); onUnauthorized(); throw new Error('Нужен вход'); }
   if (!r.ok) throw Object.assign(new Error(j.error ?? `Ошибка ${r.status}`), { status: r.status, body: j });
   return j as T;
 }
@@ -123,3 +135,44 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
 export const post = <T = any>(path: string, body: unknown) => api<T>(path, { method: 'POST', body: JSON.stringify(body) });
 export const patch = <T = any>(path: string, body: unknown) => api<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
 export const del = <T = any>(path: string) => api<T>(path, { method: 'DELETE' });
+
+// ---------- Быстрый показ: сначала то, что было в прошлый раз, затем свежее ----------
+const CACHE_PREFIX = 'kel:c:';
+const memo = new Map<string, unknown>();
+const loadedFromServer = new Set<string>();
+
+export function cachedValue<T>(path: string): T | undefined {
+  if (memo.has(path)) return memo.get(path) as T;
+  try {
+    const raw = safeLS.get(CACHE_PREFIX + path);
+    if (raw) { const v = JSON.parse(raw) as T; memo.set(path, v); return v; }
+  } catch { /* */ }
+  return undefined;
+}
+
+/**
+ * GET с мгновенным показом: onData вызывается сразу с сохранённым ответом (если есть),
+ * потом — со свежим с сервера. Данные лежат только на этом телефоне и стираются при выходе.
+ */
+export async function apiSWR<T>(path: string, onData: (d: T) => void): Promise<T> {
+  // Сохранённое показываем только при первом открытии: после изменений ждём свежее, без «мигания» старым
+  const old = loadedFromServer.has(path) ? undefined : cachedValue<T>(path);
+  if (old !== undefined) onData(old);
+  const fresh = await api<T>(path);
+  loadedFromServer.add(path);
+  memo.set(path, fresh);
+  try { safeLS.set(CACHE_PREFIX + path, JSON.stringify(fresh)); } catch { /* */ }
+  onData(fresh);
+  return fresh;
+}
+
+export function clearCache() {
+  memo.clear();
+  loadedFromServer.clear();
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(CACHE_PREFIX)) localStorage.removeItem(k);
+    }
+  } catch { /* */ }
+}
