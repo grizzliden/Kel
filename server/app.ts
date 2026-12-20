@@ -16,7 +16,7 @@ import { buildIcal } from './ical.js';
 import { syncVehicleTasks } from './vehicles.js';
 import { acceptInvite, createInvite, markShift, partnerSchedule, unpair } from './partner.js';
 import { extractRecipe, recipeToShopping, saveRecipe } from './flows/recipes.js';
-import { ingestScreenshot, saveWish } from './flows/wishes.js';
+import { ingestScreenshot, resetScan, saveWish, scanCursor, scanScreenshot, type IngestResult } from './flows/wishes.js';
 import { messageDue } from './flows/messages.js';
 import { CATEGORY_LABEL, type Wish } from '../shared/wishes.js';
 import { searchRecipes, type Recipe } from '../shared/recipes.js';
@@ -73,7 +73,7 @@ app.use('*', bodyLimit({
   onError: (c) => c.json({ error: 'Слишком большой файл' }, 413),
 }));
 app.use('*', async (c, next) => {
-  const big = /^\/api\/(screenshots|stt|recipes\/import|wishes\/(ingest|screenshot))/.test(c.req.path);
+  const big = /^\/api\/(screenshots|stt|recipes\/import|wishes\/(ingest|screenshot|scan$))/.test(c.req.path);
   const len = Number(c.req.header('content-length') ?? 0);
   if (!big && len > 256 * 1024) return c.json({ error: 'Слишком большой запрос' }, 413);
   await next();
@@ -182,10 +182,8 @@ app.post('/siri', async (c) => {
   return c.text(r.reply.replace(/\n+⚠️[^\n]*/g, '').trim());
 });
 
-// Скриншоты в «Хочу» из «Команд» iPhone (ключ Siri). Картинка не сохраняется; нерелевантное — отбрасывается.
-app.post('/wishes/ingest', async (c) => {
-  const s = await storeForToken(c.req.header('authorization')?.replace(/^Bearer\s+/i, ''), 'assistant');
-  if (!s) return c.text('Ключ не подходит. Создайте новый в настройках Кэла.', 401);
+// Картинка из «Команд»: файл формы, сырое тело или JSON с base64.
+async function readShortcutImage(c: any): Promise<{ base64: string; mime: string } | Response> {
   let base64 = '', mime = 'image/jpeg';
   const ct = c.req.header('content-type') ?? '';
   if (ct.includes('multipart/form-data')) {
@@ -205,10 +203,39 @@ app.post('/wishes/ingest', async (c) => {
   }
   if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(mime)) return c.text('Нужен скриншот (JPEG/PNG)', 400);
   if (/heic|heif/.test(mime)) return c.text('Формат HEIC не поддерживается — в команде добавьте «Конвертировать изображение» в JPEG', 400);
-  const r = await ingestScreenshot(s, base64, mime);
-  if ('saved' in r) return c.text(`✓ ${CATEGORY_LABEL[r.saved.category].split(' ')[0]} ${r.saved.title}`);
-  if ('duplicate' in r) return c.text(`Уже в списке: ${r.duplicate.title}`);
-  return c.text('—');
+  return { base64, mime };
+}
+const ingestText = (r: IngestResult) =>
+  'saved' in r ? `✓ ${CATEGORY_LABEL[r.saved.category].split(' ')[0]} ${r.saved.title}` : 'duplicate' in r ? `Уже в списке: ${r.duplicate.title}` : '—';
+const siriStore = (c: any) => storeForToken(c.req.header('authorization')?.replace(/^Bearer\s+/i, ''), 'assistant');
+
+// Скриншоты в «Хочу» из «Команд» iPhone (ключ Siri). Картинка не сохраняется; нерелевантное — отбрасывается.
+app.post('/wishes/ingest', async (c) => {
+  const s = await siriStore(c);
+  if (!s) return c.text('Ключ не подходит. Создайте новый в настройках Кэла.', 401);
+  const img = await readShortcutImage(c);
+  if (img instanceof Response) return img;
+  return c.text(ingestText(await ingestScreenshot(s, img.base64, img.mime)));
+});
+
+// Разбор всей галереи пачками: «Команды» берут курсор, находят скриншоты раньше него и шлют по одному с датой снимка.
+app.get('/wishes/scan', async (c) => {
+  const s = await siriStore(c);
+  if (!s) return c.text('Ключ не подходит. Создайте новый в настройках Кэла.', 401);
+  return c.text((await scanCursor(s)).before);
+});
+app.post('/wishes/scan', async (c) => {
+  const s = await siriStore(c);
+  if (!s) return c.text('Ключ не подходит. Создайте новый в настройках Кэла.', 401);
+  const raw = (c.req.header('x-taken-at') ?? '').trim();
+  const t = raw ? new Date(raw) : null;
+  const takenAt = t && !isNaN(t.getTime()) ? t : null;
+  const img = await readShortcutImage(c);
+  if (img instanceof Response) return img;
+  const r = await scanScreenshot(s, img.base64, img.mime, takenAt, config.wishScanPerDay);
+  if ('already' in r) return c.text('Уже разобран');
+  if ('limit' in r) return c.text(`На сегодня хватит: ${r.limit} скриншотов. Запустите команду завтра — продолжу с того же места.`);
+  return c.text(ingestText(r));
 });
 
 app.get('/ical/:token', async (c) => {
@@ -296,6 +323,8 @@ app.post('/wishes/screenshot', async (c) => {
   const b = z.object({ image_base64: z.string().max(5_800_000), mime: z.enum(['image/jpeg', 'image/png', 'image/webp']) }).parse(await c.req.json());
   return c.json(await ingestScreenshot(c.get('store'), b.image_base64, b.mime));
 });
+app.get('/wishes/scan-status', async (c) => c.json({ ...(await scanCursor(c.get('store'))), perDay: config.wishScanPerDay }));
+app.post('/wishes/scan-reset', async (c) => { await resetScan(c.get('store')); return c.json({ ok: true }); });
 app.patch('/wishes/:id', async (c) => {
   const b = z.object({ status: z.enum(['want', 'done']).optional(), my_rating: z.number().int().min(1).max(5).nullable().optional(), notes: z.string().max(1000).nullable().optional(), title: z.string().min(1).max(200).optional() }).parse(await c.req.json());
   return c.json({ wish: await c.get('store').update<Wish>('wishes', c.req.param('id'), b) });
@@ -410,7 +439,7 @@ app.put('/settings', async (c) => {
   const cur = await s.getSettings();
   const next = SettingsSchema.parse({ ...DEFAULT_SETTINGS, ...cur, ...(await c.req.json()) });
   // пару и отметки смен меняет только сервер
-  const saved = await s.saveSettings({ ...next, partner: cur.partner ?? null, last_shift_mark: cur.last_shift_mark ?? null });
+  const saved = await s.saveSettings({ ...next, partner: cur.partner ?? null, last_shift_mark: cur.last_shift_mark ?? null, wish_scan: cur.wish_scan ?? null });
   await syncVehicleTasks(s, saved, cur);
   return c.json({ settings: saved });
 });

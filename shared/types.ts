@@ -133,6 +133,14 @@ export interface Settings {
   partner: { user_id: string; name: string } | null; // пара (взаимная)
   share_with_partner: { shifts: boolean; marks: boolean }; // что я показываю партнёру
   last_shift_mark: { type: 'started' | 'finished'; at: string } | null;
+  /** Разбор всей галереи в «Хочу»: идём от новых к старым; меняет только сервер. */
+  wish_scan: WishScan | null;
+}
+
+export interface WishScan {
+  before: string | null; // самый старый разобранный скриншот (ISO); следующая пачка — раньше него
+  seen: number; saved: number;
+  day: string; today: number; // счётчик за сутки (лимит расходов)
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -155,6 +163,7 @@ export const DEFAULT_SETTINGS: Settings = {
   partner: null,
   share_with_partner: { shifts: true, marks: true },
   last_shift_mark: null,
+  wish_scan: null,
 };
 
 export interface ChatMessage {

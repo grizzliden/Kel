@@ -3,6 +3,7 @@ import { sameWish, type Wish, type WishDraft } from '../../shared/wishes.js';
 import { askJSON } from '../ai.js';
 import { config } from '../config.js';
 import type { UserStore } from '../store/types.js';
+import type { WishScan } from '../../shared/types.js';
 
 const n = (t: object) => ({ anyOf: [t, { type: 'null' }] });
 const SCHEMA = {
@@ -63,4 +64,39 @@ export async function ingestScreenshot(s: UserStore, base64: string, mime: strin
   const x = await classifyScreenshot(base64, mime);
   if (!x) return { skipped: true };
   return saveWish(s, x, 'screenshot');
+}
+
+const israelDay = (d = new Date()) => d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Jerusalem' });
+
+/** Курсор прохода по галерее для «Команд»: скриншоты раньше этой даты ещё не разобраны. */
+export async function scanCursor(s: UserStore): Promise<{ before: string; scan: WishScan | null }> {
+  const scan = (await s.getSettings()).wish_scan;
+  // Первый запуск — «раньше завтрашнего дня», то есть вся галерея
+  return { before: scan?.before ?? new Date(Date.now() + 86_400_000).toISOString(), scan };
+}
+
+export type ScanResult = IngestResult | { already: true } | { limit: number };
+
+/**
+ * Один скриншот из прохода по всей галерее (от новых к старым).
+ * takenAt — дата снимка; всё, что не старше курсора, уже разобрано и повторно в ИИ не идёт.
+ */
+export async function scanScreenshot(s: UserStore, base64: string, mime: string, takenAt: Date | null, perDay: number): Promise<ScanResult> {
+  const st = await s.getSettings();
+  const day = israelDay();
+  const cur: WishScan = st.wish_scan ?? { before: null, seen: 0, saved: 0, day, today: 0 };
+  if (cur.day !== day) { cur.day = day; cur.today = 0; }
+  if (takenAt && cur.before && takenAt.getTime() > new Date(cur.before).getTime()) return { already: true };
+  if (cur.today >= perDay) return { limit: perDay };
+  const r = await ingestScreenshot(s, base64, mime);
+  const fresh = (await s.getSettings()); // настройки могли поменяться, пока думал ИИ
+  const next: WishScan = { ...cur, seen: cur.seen + 1, saved: cur.saved + ('saved' in r ? 1 : 0), today: cur.today + 1 };
+  if (takenAt && (!cur.before || takenAt.getTime() < new Date(cur.before).getTime())) next.before = takenAt.toISOString();
+  await s.saveSettings({ ...fresh, wish_scan: next });
+  return r;
+}
+
+export async function resetScan(s: UserStore) {
+  const st = await s.getSettings();
+  await s.saveSettings({ ...st, wish_scan: null });
 }

@@ -20,6 +20,8 @@ export const config = {
   /** 'auto' — модель по сложности задачи; иначе фиксированная модель для всего. */
   get assistantModel() { return env('ASSISTANT_MODEL') || 'auto'; },
   get assistantEffort() { return (env('ASSISTANT_EFFORT') || '') as '' | 'low' | 'medium' | 'high'; },
+  /** Сколько скриншотов в сутки разбирать при проходе по всей галерее (расходы на ИИ). */
+  get wishScanPerDay() { return Math.max(1, Number(env('WISH_SCAN_PER_DAY') || 800)); },
   modelFor(tier: 'easy' | 'medium' | 'hard'): string {
     if (this.assistantModel !== 'auto') return this.assistantModel;
     return {

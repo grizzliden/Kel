@@ -7,6 +7,7 @@ import { safeHref } from '../lib/safe';
 import { imageToBase64 } from '../lib/voice';
 import { Icon } from '../components/Icon';
 import { SubHead } from '../components/Ui';
+import type { WishScan } from '../../shared/types';
 
 type Filter = 'all' | 'watch' | 'restaurant' | 'place' | 'music' | 'done';
 const FILTERS: [Filter, string][] = [['all', 'Все'], ['watch', 'Смотреть'], ['restaurant', 'Есть'], ['place', 'Места'], ['music', 'Музыка'], ['done', 'Было']];
@@ -21,6 +22,12 @@ export function WishesScreen({ onBack }: { onBack: () => void }) {
   const [title, setTitle] = useState('');
   const [cat, setCat] = useState<WishCategory>('movie');
   const fileRef = useRef<HTMLInputElement>(null);
+  const [scan, setScan] = useState<{ scan: WishScan | null; perDay: number } | null>(null);
+  useEffect(() => { api<{ scan: WishScan | null; perDay: number }>('/wishes/scan-status').then(setScan).catch(() => {}); }, [version]);
+  async function resetScan() {
+    if (!confirm('Начать разбор галереи заново? Уже добавленное останется, но скриншоты снова пройдут через ИИ.')) return;
+    await post('/wishes/scan-reset', {}); refresh();
+  }
   useEffect(() => { api<{ wishes: Wish[] }>('/wishes').then((r) => setList(r.wishes)).catch((e) => toast(e.message)); }, [version]);
 
   const shown = list.filter((w) =>
@@ -100,6 +107,26 @@ export function WishesScreen({ onBack }: { onBack: () => void }) {
           <li>«Найти фото»: «Скриншот» — да, «Дата снятия» — сегодня.</li>
           <li>«Повторить с каждым»: «Конвертировать» (JPEG) → «Изменить размер» (1600) → «Получить содержимое URL» как выше.</li>
         </ol>
+        <p><b>3. Один раз — вся галерея</b>, от новых скриншотов к старым, пачками. Адрес для этой команды:</p>
+        <code style={{ display: 'block', fontSize: 13, overflowWrap: 'anywhere', background: 'var(--surface-2)', padding: '8px 10px', borderRadius: 10 }}>{location.origin}/api/wishes/scan</code>
+        <ol style={{ paddingLeft: 20 }}>
+          <li>«Команды» → «+» → назовите «Хочу: вся галерея».</li>
+          <li>«Получить содержимое URL»: адрес выше, метод GET, заголовок Authorization = «Bearer ключ».</li>
+          <li>«Получить даты из входных данных» — из «Содержимого URL».</li>
+          <li>«Найти фото»: «Скриншот» — да; «Дата снятия» — «раньше» «Даты»; сортировка по дате снятия, сначала новые; ограничение 200.</li>
+          <li>«Если» «Фото» не имеет значения → «Показать уведомление» «Вся галерея разобрана» → «Остановить эту команду».</li>
+          <li>«Повторить с каждым»: «Форматировать дату» (дата снятия объекта, формат ISO 8601 со временем) → «Конвертировать» (JPEG) → «Изменить размер» (ширина 800) → «Получить содержимое URL»: метод POST, заголовки Authorization и X-Taken-At = «Отформатированная дата», тело — «Файл» = изображение.</li>
+          <li>Внутри повтора: «Если» «Содержимое URL» содержит «хватит» → «Остановить эту команду».</li>
+          <li>Запускайте команду, пока не придёт «Вся галерея разобрана». Каждый запуск продолжает с того места, где остановился.</li>
+        </ol>
+        {scan?.scan && (
+          <p className="sub" style={{ fontSize: 14 }}>
+            Разобрано {scan.scan.seen}, добавлено {scan.scan.saved}
+            {scan.scan.before && <> · дошли до {new Date(scan.scan.before).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jerusalem' })}</>}
+            {' · '}<button className="btn ghost" style={{ minHeight: 0, padding: 0, display: 'inline' }} onClick={resetScan}>начать заново</button>
+          </p>
+        )}
+        <p className="sub" style={{ fontSize: 13 }}>Не больше {scan?.perDay ?? 800} скриншотов в сутки — чтобы не съесть кредиты ИИ: примерно 0,2–0,4 цента за скриншот. Уже разобранные повторно не отправляются в ИИ.</p>
         <p className="sub" style={{ fontSize: 13 }}>Всё, что не фильм, место, ресторан или музыка (переписки, банк, коды), Кэл сразу отбрасывает: картинки не сохраняются нигде. Каждый скрин всё же проходит через ИИ для проверки — если это смущает, используйте только двойной тап.</p>
       </details>
 
