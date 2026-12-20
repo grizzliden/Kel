@@ -69,7 +69,7 @@ export async function partnerSchedule(s: UserStore, from: string, to: string) {
   const shifts: PartnerShift[] = share.shifts
     ? (await listEvents(p.ps, from, to)).filter((e) => e.kind === 'shift').map((e) => ({ id: `p:${e.id}`, title: e.title, start_at: e.start_at, end_at: e.end_at, status: e.status }))
     : [];
-  return { name: p.me.partner!.name, shifts, last_mark: share.marks ? p.pst.last_shift_mark : null, shares: share };
+  return { name: p.me.partner!.name, avatar: p.pst.avatar ?? null, shifts, last_mark: share.marks ? p.pst.last_shift_mark : null, shares: share };
 }
 
 /** «Начала / закончила работу»: отметка, правка сегодняшней смены, уведомление партнёру. */

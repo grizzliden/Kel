@@ -325,3 +325,13 @@ export async function fileToBase64(file: File): Promise<{ data: string; mime: 'a
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   return { data: btoa(bin), mime: 'application/pdf' };
 }
+
+/** Фото профиля: квадрат 256×256 по центру, JPEG ~15–30 КБ. */
+export async function avatarFromFile(file: File): Promise<string> {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height);
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  c.getContext('2d')!.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256);
+  return c.toDataURL('image/jpeg', 0.82);
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Settings } from '../../shared/types';
 import { useApp } from '../App';
 import { ModeChip } from '../components/Bits';
@@ -6,10 +6,10 @@ import { SiriAndCalendar } from '../components/Integrations';
 import { PartnerSettings } from '../components/Partner';
 import { MfaSettings } from '../components/Mfa';
 import { VehiclesEditor } from '../components/Vehicles';
-import { SubHead } from '../components/Ui';
+import { Avatar, SubHead } from '../components/Ui';
 import { api, post, signOut } from '../lib/api';
 import { enablePush, pushState, type PushState } from '../lib/push';
-import { speakReply, unlockSpeech } from '../lib/voice';
+import { avatarFromFile, speakReply, unlockSpeech } from '../lib/voice';
 
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const { settings, setSettings, cfg, toast } = useApp();
@@ -19,14 +19,30 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   useEffect(() => { api('/me').then((r) => setKeys(r.keys ?? {})).catch(() => {}); }, []);
   const [push, setPush] = useState<PushState | null>(null);
   useEffect(() => { pushState().then(setPush).catch(() => setPush('unsupported')); }, []);
-  const upd = <K extends keyof Settings>(k: K, v: Settings[K]) => set((x) => ({ ...x, [k]: v }));
+  const photoRef = useRef<HTMLInputElement>(null);
+  async function setAvatar(file: File | null | undefined, remove = false) {
+    try {
+      const avatar = remove ? null : file ? await avatarFromFile(file) : undefined;
+      if (avatar === undefined) return;
+      const r = await api<{ settings: Settings }>('/me/avatar', { method: 'PUT', body: JSON.stringify({ avatar }) });
+      setSettings(r.settings); set((x) => ({ ...x, avatar: r.settings.avatar })); toast(remove ? 'Фото убрано' : 'Фото сохранено');
+    } catch (e: any) { toast(e.message); }
+    if (photoRef.current) photoRef.current.value = '';
+  }
+  // Форма могла открыться с сохранёнными на телефоне данными: когда придут свежие с сервера,
+  // подставляем их во все поля, кроме тех, что уже начали править.
+  const dirty = useRef(new Set<keyof Settings>());
+  useEffect(() => {
+    set((x) => { const n: Settings = { ...settings }; for (const k of dirty.current) (n as any)[k] = x[k]; return n; });
+  }, [settings]);
+  const upd = <K extends keyof Settings>(k: K, v: Settings[K]) => { dirty.current.add(k); set((x) => ({ ...x, [k]: v })); };
 
   async function save() {
     if ((s.vehicles ?? []).some((v) => !v.name.trim())) return toast('Укажите название машины');
     setBusy(true);
     try {
       const r = await api<{ settings: Settings }>('/settings', { method: 'PUT', body: JSON.stringify(s) });
-      setSettings(r.settings); toast('Сохранено');
+      dirty.current.clear(); setSettings(r.settings); toast('Сохранено');
     } catch (e: any) { toast(e.message); } finally { setBusy(false); }
   }
 
@@ -35,6 +51,15 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
       <SubHead title="Настройки" onBack={onBack} />
       <div className="box">
         <h2>Помощник</h2>
+        <div className="field">
+          <span>Фото профиля</span>
+          <div className="row" style={{ gap: 14, alignItems: 'center' }}>
+            <Avatar name={s.owner_name || 'К'} src={settings.avatar} size={64} me />
+            <button type="button" className="btn" onClick={() => photoRef.current?.click()}>{settings.avatar ? 'Сменить' : 'Выбрать фото'}</button>
+            {settings.avatar && <button type="button" className="btn ghost" onClick={() => setAvatar(null, true)}>Убрать</button>}
+            <input ref={photoRef} type="file" accept="image/*" hidden onChange={(e) => setAvatar(e.target.files?.[0])} />
+          </div>
+        </div>
         <label className="field"><span>Имя помощника</span><input value={s.assistant_name} onChange={(e) => upd('assistant_name', e.target.value)} maxLength={40} /></label>
         <label className="field"><span>Как обращаться ко мне</span><input value={s.owner_name} onChange={(e) => upd('owner_name', e.target.value)} /></label>
         {cfg.serverTts && (

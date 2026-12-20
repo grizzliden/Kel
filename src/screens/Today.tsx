@@ -5,7 +5,7 @@ import { humanDate, todayISODate, toLocalDate, toLocalTime } from '../../shared/
 import { useApp } from '../App';
 import { Icon, type IconName } from '../components/Icon';
 import { TaskRow } from '../components/TaskRow';
-import { IconTile, LinkBtn, SectionHeader, TitleRow } from '../components/Ui';
+import { Avatar, IconTile, LinkBtn, SectionHeader, TitleRow } from '../components/Ui';
 import { Sheet } from '../components/Sheet';
 import { api, apiSWR, cachedValue } from '../lib/api';
 import { UpcomingBirthdays } from '../components/Birthdays';
@@ -65,7 +65,7 @@ export function TodayScreen() {
       <TitleRow title="Сегодня" sub={<button type="button" onClick={() => goto('calendar', today)}>{cap(humanDate(today))}</button>}>
         <div className="row user-actions">
           <button type="button" className="bell is-circ" aria-label="Уведомления" onClick={() => setAlerts(true)}><Icon name="Bell" size={23} />{(attention.length > 0 || !!d?.text) && <i />}</button>
-          <button type="button" className="is-circ face-btn" aria-label="Профиль" onClick={() => goto('more')}><span className="portrait initials me" style={{ ['--size' as any]: '42px' }}><span>{initial}</span></span></button>
+          <button type="button" className="is-circ face-btn" aria-label="Профиль" onClick={() => goto('more')}><Avatar name={settings.owner_name || 'К'} src={settings.avatar} size={42} me /></button>
         </div>
       </TitleRow>
       {err && <p className="err">{err}</p>}

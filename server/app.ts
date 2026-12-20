@@ -434,12 +434,20 @@ const SettingsSchema = z.object({
   share_with_partner: z.object({ shifts: z.boolean(), marks: z.boolean() }),
 });
 
+// Фото профиля: только маленький JPEG/WebP в виде data URL (сжимается на телефоне до 256×256)
+app.put('/me/avatar', async (c) => {
+  const { avatar } = z.object({ avatar: z.string().max(120_000).regex(/^data:image\/(jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/).nullable() }).parse(await c.req.json());
+  const s = c.get('store');
+  const saved = await s.saveSettings({ ...(await s.getSettings()), avatar });
+  return c.json({ settings: saved });
+});
+
 app.put('/settings', async (c) => {
   const s = c.get('store');
   const cur = await s.getSettings();
   const next = SettingsSchema.parse({ ...DEFAULT_SETTINGS, ...cur, ...(await c.req.json()) });
   // пару и отметки смен меняет только сервер
-  const saved = await s.saveSettings({ ...next, partner: cur.partner ?? null, last_shift_mark: cur.last_shift_mark ?? null, wish_scan: cur.wish_scan ?? null });
+  const saved = await s.saveSettings({ ...next, partner: cur.partner ?? null, last_shift_mark: cur.last_shift_mark ?? null, wish_scan: cur.wish_scan ?? null, avatar: cur.avatar ?? null });
   await syncVehicleTasks(s, saved, cur);
   return c.json({ settings: saved });
 });

@@ -89,3 +89,11 @@ export function Bidi({ text }: { text: string }) {
   if (parts.length === 1) return <>{text}</>;
   return <>{parts.map((p, i) => (i % 2 ? <bdi key={i} dir="rtl" lang="he">{p}</bdi> : p))}</>;
 }
+
+/** Аватар: фото, если есть, иначе первая буква имени. */
+export function Avatar({ name, src, size, me, children }: { name: string; src?: string | null; size: number; me?: boolean; children?: React.ReactNode }) {
+  const initial = (name || '?').trim().charAt(0).toUpperCase();
+  return src
+    ? <span className="portrait" style={{ ['--size' as any]: `${size}px` }}><img src={src} alt="" />{children}</span>
+    : <span className={`portrait initials${me ? ' me' : ''}`} style={{ ['--size' as any]: `${size}px` }}><span>{initial}</span>{children}</span>;
+}

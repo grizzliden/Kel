@@ -5,7 +5,7 @@ import { useApp } from '../App';
 import { Icon } from '../components/Icon';
 import { PartnerSettings } from '../components/Partner';
 import { Sheet } from '../components/Sheet';
-import { Empty, IconBtn, PlainRow, SectionHeader, Segments, SubHead, TitleRow } from '../components/Ui';
+import { Avatar, Empty, IconBtn, PlainRow, SectionHeader, Segments, SubHead, TitleRow } from '../components/Ui';
 import { api, del, patch, post } from '../lib/api';
 import { pushState, type PushState } from '../lib/push';
 import { ACCENTS, loadLook, saveLook, type Look, type ThemeMode, type TextSize } from '../lib/theme';
@@ -38,7 +38,7 @@ export function MoreScreen() {
     <div className="more-view">
       <TitleRow title="Ещё"><IconBtn name="Settings" label="Настройки" cls="soft-btn" size={23} onClick={() => goto('settings')} /></TitleRow>
       <button type="button" className="card profile-row row" onClick={() => goto('settings')}>
-        <span className="portrait initials me" style={{ ['--size' as any]: '54px' }}><span>{initial}</span></span>
+        <Avatar name={settings.owner_name || 'К'} src={settings.avatar} size={54} me />
         <span className="row-copy"><b>{settings.owner_name || 'Без имени'}</b><span>Мой профиль</span></span>
         <Icon name="ChevronRight" size={20} className="row-chevron" />
       </button>

@@ -6,8 +6,9 @@ import { useApp } from '../App';
 import { api, post } from '../lib/api';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
+import { Avatar } from './Ui';
 
-interface PartnerData { name: string; shifts: { id: string; start_at: string; end_at: string }[]; last_mark: { type: 'started' | 'finished'; at: string } | null }
+interface PartnerData { name: string; avatar?: string | null; shifts: { id: string; start_at: string; end_at: string }[]; last_mark: { type: 'started' | 'finished'; at: string } | null }
 
 export function PartnerSettings() {
   const { settings, setSettings, toast } = useApp();
@@ -71,7 +72,7 @@ export function ShiftAndPartner({ hasShiftToday }: { hasShiftToday: boolean }) {
     <>
       {settings.partner && p && (
         <button type="button" className="card person-row row" onClick={() => setOpen(true)}>
-          <span className="portrait initials" style={{ ['--size' as any]: '46px' }}><span>{initial}</span>{working && <i aria-hidden="true" />}</span>
+          <Avatar name={initial} src={p.avatar} size={46}>{working && <i aria-hidden="true" />}</Avatar>
           <span className="row-copy">
             <b>{p.name}{working ? ' на смене' : pm?.type === 'finished' ? ' закончил(а)' : shift ? ': смена сегодня' : ': без смены'}</b>
             <span>
@@ -93,7 +94,7 @@ export function ShiftAndPartner({ hasShiftToday }: { hasShiftToday: boolean }) {
       {open && p && (
         <Sheet title={p.name} onClose={() => setOpen(false)}>
           <div className="person-row partner-info row">
-            <span className="portrait initials" style={{ ['--size' as any]: '58px' }}><span>{initial}</span>{working && <i aria-hidden="true" />}</span>
+            <Avatar name={initial} src={p?.avatar} size={58}>{working && <i aria-hidden="true" />}</Avatar>
             <span className="row-copy"><b>{working ? 'Сейчас на смене' : shift ? 'Смена сегодня' : 'Сегодня без смены'}</b><span>{pm ? (pm.type === 'finished' ? `Закончил(а) в ${toLocalTime(pm.at)} — можно ехать` : `Начал(а) в ${toLocalTime(pm.at)}`) : 'Отметок пока нет'}</span></span>
           </div>
           {shift && (

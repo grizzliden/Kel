@@ -135,6 +135,8 @@ export interface Settings {
   last_shift_mark: { type: 'started' | 'finished'; at: string } | null;
   /** Разбор всей галереи в «Хочу»: идём от новых к старым; меняет только сервер. */
   wish_scan: WishScan | null;
+  /** Фото профиля: маленький JPEG 256×256 (data URL). Видит и партнёр по паре. */
+  avatar: string | null;
 }
 
 export interface WishScan {
@@ -164,6 +166,7 @@ export const DEFAULT_SETTINGS: Settings = {
   share_with_partner: { shifts: true, marks: true },
   last_shift_mark: null,
   wish_scan: null,
+  avatar: null,
 };
 
 export interface ChatMessage {
