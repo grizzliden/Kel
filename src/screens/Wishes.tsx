@@ -5,12 +5,14 @@ import { useApp } from '../App';
 import { api, del, patch, post } from '../lib/api';
 import { safeHref } from '../lib/safe';
 import { imageToBase64 } from '../lib/voice';
+import { Icon } from '../components/Icon';
+import { SubHead } from '../components/Ui';
 
 type Filter = 'all' | 'watch' | 'restaurant' | 'place' | 'music' | 'done';
-const FILTERS: [Filter, string][] = [['all', 'Все'], ['watch', '🎬 Смотреть'], ['restaurant', '🍽 Есть'], ['place', '📍 Места'], ['music', '🎵 Музыка'], ['done', '✓ Было']];
+const FILTERS: [Filter, string][] = [['all', 'Все'], ['watch', 'Смотреть'], ['restaurant', 'Есть'], ['place', 'Места'], ['music', 'Музыка'], ['done', 'Было']];
 const EMOJI: Record<WishCategory, string> = { movie: '🎬', series: '📺', restaurant: '🍽', place: '📍', music: '🎵', other: '✨' };
 
-export function WishesScreen() {
+export function WishesScreen({ onBack }: { onBack: () => void }) {
   const { version, refresh, toast } = useApp();
   const [list, setList] = useState<Wish[]>([]);
   const [f, setF] = useState<Filter>('all');
@@ -52,10 +54,10 @@ export function WishesScreen() {
 
   return (
     <>
-      <div className="topbar"><h1>Хочу</h1>
-        <button className="btn primary" onClick={() => fileRef.current?.click()} disabled={!!progress}>📷 Скриншоты</button>
+      <SubHead title="Хочу" onBack={onBack}>
+        <button className="btn primary" onClick={() => fileRef.current?.click()} disabled={!!progress}><Icon name="Image" size={19} />Скриншоты</button>
         <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => upload(e.target.files)} />
-      </div>
+      </SubHead>
       {progress && <p className="sub">{progress}</p>}
       <p className="sub" style={{ marginTop: 0, fontSize: 14 }}>Можно выбрать сразу несколько скринов: всё, что не фильм, место или музыка, удаляется и не сохраняется.</p>
 
@@ -64,23 +66,23 @@ export function WishesScreen() {
       </div>
 
       {(f === 'all' || f === 'watch') && (
-        <div className="card">
+        <div className="box">
           <h2>Что посмотреть вечером?</h2>
           <div className="btns" style={{ marginTop: 0 }}>
             {[[90, 'до 1,5 ч'], [130, 'до 2 ч'], [0, 'любое']].map(([m, l]) => <button key={m} className={`btn ${tonight === m ? 'primary' : ''}`} onClick={() => setTonight(m as number)}>{l}</button>)}
           </div>
           {tonight !== null && (picks.length
             ? picks.map((w) => <WishRow key={w.id} w={w} onChange={refresh} highlight />)
-            : <p className="empty">Подходящих фильмов и сериалов в списке нет</p>)}
+            : <p className="none">Подходящих фильмов и сериалов в списке нет</p>)}
         </div>
       )}
 
-      <div className="card">
-        {!shown.length && <p className="empty">{f === 'done' ? 'Пока пусто' : 'Скиньте скриншот постера, ресторана, места или Shazam — или скажите Кэлу «хочу посмотреть …».'}</p>}
+      <div className="box">
+        {!shown.length && <p className="none">{f === 'done' ? 'Пока пусто' : 'Скиньте скриншот постера, ресторана, места или Shazam — или скажите Кэлу «хочу посмотреть …».'}</p>}
         {shown.map((w) => <WishRow key={w.id} w={w} onChange={refresh} />)}
       </div>
 
-      <details className="card">
+      <details className="box">
         <summary><b>Скриншоты сами, без кнопок</b></summary>
         <p className="sub">Нужен ключ из «Настройки → Siri» — тот же, что в команде «Кэл» (можно скопировать оттуда). Адрес:</p>
         <code style={{ display: 'block', fontSize: 13, overflowWrap: 'anywhere', background: 'var(--surface-2)', padding: '8px 10px', borderRadius: 10 }}>{location.origin}/api/wishes/ingest</code>
@@ -101,7 +103,7 @@ export function WishesScreen() {
         <p className="sub" style={{ fontSize: 13 }}>Всё, что не фильм, место, ресторан или музыка (переписки, банк, коды), Кэл сразу отбрасывает: картинки не сохраняются нигде. Каждый скрин всё же проходит через ИИ для проверки — если это смущает, используйте только двойной тап.</p>
       </details>
 
-      <form className="card quickadd wrap" onSubmit={addManual}>
+      <form className="box quickadd wrap" onSubmit={addManual}>
         <select className="input" style={{ flex: '1 1 120px' }} value={cat} onChange={(e) => setCat(e.target.value as WishCategory)}>
           {(Object.keys(CATEGORY_LABEL) as WishCategory[]).map((k) => <option key={k} value={k}>{CATEGORY_LABEL[k]}</option>)}
         </select>
@@ -117,7 +119,7 @@ function WishRow({ w, onChange, highlight }: { w: Wish; onChange: () => void; hi
   const meta = [w.subtitle, w.details.duration_min && `${w.details.duration_min} мин`, w.details.where_to_watch, w.details.price].filter(Boolean).join(' · ');
   const set = async (b: Partial<Wish>) => { await patch(`/wishes/${w.id}`, b); onChange(); };
   return (
-    <div className="row" style={{ alignItems: 'flex-start' }}>
+    <div className="lrow" style={{ alignItems: 'flex-start' }}>
       <div className="time" style={{ fontSize: 24, paddingTop: 8 }}>{EMOJI[w.category]}</div>
       <div className="main" role="button" onClick={() => setOpen(!open)} style={{ paddingTop: 8 }}>
         <div className="title">{w.title}{w.my_rating ? ` ${'★'.repeat(w.my_rating)}` : ''}</div>

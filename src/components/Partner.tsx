@@ -4,6 +4,8 @@ import { toLocalDate, toLocalTime, todayISODate, dayBounds } from '../../shared/
 import type { Settings } from '../../shared/types';
 import { useApp } from '../App';
 import { api, post } from '../lib/api';
+import { Icon } from './Icon';
+import { Sheet } from './Sheet';
 
 interface PartnerData { name: string; shifts: { id: string; start_at: string; end_at: string }[]; last_mark: { type: 'started' | 'finished'; at: string } | null }
 
@@ -18,13 +20,13 @@ export function PartnerSettings() {
     setSettings(r.settings);
   };
   return (
-    <div className="card">
+    <div className="box">
       <h2>Пара</h2>
       {settings.partner ? (
         <>
           <p style={{ margin: '0 0 8px' }}>Вы в паре с <b>{settings.partner.name}</b>. Каждый видит только то, что другой разрешил.</p>
-          <label className="row"><span className="main">Показывать мои смены</span><input type="checkbox" checked={share.shifts} onChange={(e) => setShare({ shifts: e.target.checked })} style={{ width: 24, height: 24 }} /></label>
-          <label className="row"><span className="main">Сообщать «начал(а) / закончил(а)»</span><input type="checkbox" checked={share.marks} onChange={(e) => setShare({ marks: e.target.checked })} style={{ width: 24, height: 24 }} /></label>
+          <label className="lrow"><span className="main">Показывать мои смены</span><input type="checkbox" checked={share.shifts} onChange={(e) => setShare({ shifts: e.target.checked })} style={{ width: 24, height: 24 }} /></label>
+          <label className="lrow"><span className="main">Сообщать «начал(а) / закончил(а)»</span><input type="checkbox" checked={share.marks} onChange={(e) => setShare({ marks: e.target.checked })} style={{ width: 24, height: 24 }} /></label>
           <button className="btn danger" onClick={async () => { if (confirm('Разорвать пару? Смены перестанут быть видны обоим.')) { await post('/partner/unpair', {}); await reload(); } }}>Разорвать пару</button>
         </>
       ) : (
@@ -45,10 +47,11 @@ export function PartnerSettings() {
   );
 }
 
-/** На «Сегодня»: мои кнопки смены и смена партнёра. */
+/** На «Сегодня»: строка партнёра как в дизайне и мои кнопки смены. */
 export function ShiftAndPartner({ hasShiftToday }: { hasShiftToday: boolean }) {
   const { settings, toast, refresh, version } = useApp();
   const [p, setP] = useState<PartnerData | null>(null);
+  const [open, setOpen] = useState(false);
   const today = todayISODate();
   useEffect(() => {
     if (!settings.partner) return;
@@ -61,27 +64,48 @@ export function ShiftAndPartner({ hasShiftToday }: { hasShiftToday: boolean }) {
   };
   const myMark = settings.last_shift_mark && toLocalDate(settings.last_shift_mark.at) === today ? settings.last_shift_mark : null;
   const pm = p?.last_mark && toLocalDate(p.last_mark.at) === today ? p.last_mark : null;
-  if (!hasShiftToday && !settings.partner) return null;
+  const shift = p?.shifts[0];
+  const working = !!shift && Date.parse(shift.start_at) <= Date.now() && Date.parse(shift.end_at) > Date.now() && pm?.type !== 'finished';
+  const initial = (p?.name || settings.partner?.name || '?').trim().charAt(0).toUpperCase();
   return (
-    <div className="card">
-      {(hasShiftToday || settings.partner) && (
-        <>
-          <h2>Моя смена{myMark ? ` · ${myMark.type === 'finished' ? 'закончил(а)' : 'начал(а)'} в ${toLocalTime(myMark.at)}` : ''}</h2>
-          <div className="btns" style={{ marginTop: 0 }}>
-            <button className="btn" onClick={() => mark('started')}>🟢 Начал(а)</button>
-            <button className="btn primary" onClick={() => mark('finished')}>🏁 Закончил(а)</button>
-          </div>
-        </>
-      )}
+    <>
       {settings.partner && p && (
-        <div className="row" style={{ marginTop: 8 }}>
-          <div className="time" style={{ fontSize: 22 }}>💞</div>
-          <div className="main">
-            <div className="title">{p.name}{p.shifts[0] ? `: смена ${toLocalTime(p.shifts[0].start_at)}–${toLocalTime(p.shifts[0].end_at)}` : ': сегодня без смены'}</div>
-            {pm && <div className="meta">{pm.type === 'finished' ? `закончил(а) в ${toLocalTime(pm.at)} — можно ехать` : `начал(а) в ${toLocalTime(pm.at)}`}</div>}
+        <button type="button" className="card person-row row" onClick={() => setOpen(true)}>
+          <span className="portrait initials" style={{ ['--size' as any]: '46px' }}><span>{initial}</span>{working && <i aria-hidden="true" />}</span>
+          <span className="row-copy">
+            <b>{p.name}{working ? ' на смене' : pm?.type === 'finished' ? ' закончил(а)' : shift ? ': смена сегодня' : ': без смены'}</b>
+            <span>
+              {shift ? <><time>{toLocalTime(shift.start_at)} – {toLocalTime(shift.end_at)}</time>{pm ? <><span className="dot-sep">·</span>{pm.type === 'finished' ? `закончил(а) в ${toLocalTime(pm.at)}` : `начал(а) в ${toLocalTime(pm.at)}`}</> : null}</> : 'Сегодня свободный день'}
+            </span>
+          </span>
+          <Icon name="ChevronRight" size={19} className="row-chevron" />
+        </button>
+      )}
+      {hasShiftToday && (
+        <div className="card padding" style={{ marginTop: 12 }}>
+          <div className="between" style={{ marginBottom: 10 }}><b>Моя смена</b>{myMark && <span className="hint smalltext">{myMark.type === 'finished' ? 'закончил(а)' : 'начал(а)'} в {toLocalTime(myMark.at)}</span>}</div>
+          <div className="row g8">
+            <button type="button" className="btn secondary-button grow" onClick={() => mark('started')}>Начал(а)</button>
+            <button type="button" className="btn primary grow" onClick={() => mark('finished')}>Закончил(а)</button>
           </div>
         </div>
       )}
-    </div>
+      {open && p && (
+        <Sheet title={p.name} onClose={() => setOpen(false)}>
+          <div className="person-row partner-info row">
+            <span className="portrait initials" style={{ ['--size' as any]: '58px' }}><span>{initial}</span>{working && <i aria-hidden="true" />}</span>
+            <span className="row-copy"><b>{working ? 'Сейчас на смене' : shift ? 'Смена сегодня' : 'Сегодня без смены'}</b><span>{pm ? (pm.type === 'finished' ? `Закончил(а) в ${toLocalTime(pm.at)} — можно ехать` : `Начал(а) в ${toLocalTime(pm.at)}`) : 'Отметок пока нет'}</span></span>
+          </div>
+          {shift && (
+            <div className="shift-times">
+              <div className="between"><span>Начало</span><span>Конец</span></div>
+              <div className="between num"><b>{toLocalTime(shift.start_at)}</b><b>{toLocalTime(shift.end_at)}</b></div>
+              <div><i style={{ width: `${Math.max(3, Math.min(100, ((Date.now() - Date.parse(shift.start_at)) / (Date.parse(shift.end_at) - Date.parse(shift.start_at))) * 100))}%` }} /></div>
+            </div>
+          )}
+          {p.shifts.length > 1 && <p className="hint">Ещё {p.shifts.length - 1} смен(ы) сегодня</p>}
+        </Sheet>
+      )}
+    </>
   );
 }

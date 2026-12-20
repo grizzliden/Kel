@@ -6,9 +6,10 @@ export type { Recurrence } from './recurrence.js';
 // Общие типы для клиента и сервера.
 
 export type EventKind = 'event' | 'shift' | 'appointment';
-export type Area = 'personal' | 'work';
+export type Area = 'personal' | 'home' | 'work';
 /** Смена — всегда работа; иначе по полю area (пусто = личное). */
-export const areaOf = (x: { area?: Area | null; kind?: string }): Area => (x.kind === 'shift' || x.area === 'work' ? 'work' : 'personal');
+export const areaOf = (x: { area?: Area | null; kind?: string }): Area => (x.kind === 'shift' || x.area === 'work' ? 'work' : x.area === 'home' ? 'home' : 'personal');
+export const AREA_LABEL: Record<Area, string> = { personal: 'Личное', home: 'Дом', work: 'Работа' };
 export type EventStatus = 'confirmed' | 'pending' | 'cancelled';
 export type Source = 'manual' | 'assistant' | 'calmark' | 'call' | 'screenshot';
 

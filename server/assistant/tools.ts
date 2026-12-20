@@ -35,7 +35,7 @@ const recurrence = {
   },
   required: ['freq'],
 };
-const area = { type: 'string', enum: ['personal', 'work'], description: 'Личное или работа. Работа: смены, клиенты, заказчики, офис, отчёты, совещания, коллеги, рабочие звонки. Иначе personal.' };
+const area = { type: 'string', enum: ['personal', 'home', 'work'], description: 'Личное, дом или работа. Работа: смены, клиенты, заказчики, офис, отчёты, совещания, коллеги, рабочие звонки. Дом: покупки для дома, уборка, ремонт, счета за квартиру (ארנונה, свет, вода, газ), растения, мастера на дом. Иначе personal.' };
 const scope = { type: 'string', enum: ['one', 'all'], description: 'Для повторяющегося события: one — только этот день (по умолчанию), all — вся серия' };
 const time = (d = 'Время HH:mm, 24 ч') => str(d);
 

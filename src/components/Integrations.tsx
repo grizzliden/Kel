@@ -37,7 +37,7 @@ export function SiriAndCalendar() {
 
   return (
     <>
-      <div className="card">
+      <div className="box">
         <h2>Siri</h2>
         <p className="sub" style={{ margin: '0 0 8px' }}>
           «Привет, Siri, {name}» — и говорите команду. Работает и на Apple Watch. Настраивается один раз в приложении «Команды».
@@ -64,7 +64,7 @@ export function SiriAndCalendar() {
         )}
       </div>
 
-      <div className="card">
+      <div className="box">
         <h2>Календарь iPhone</h2>
         <p className="sub" style={{ margin: '0 0 8px' }}>
           События и сроки задач появятся в обычном «Календаре», в виджетах и на часах. Только просмотр: менять — здесь или голосом.

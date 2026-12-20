@@ -6,13 +6,13 @@ import { SiriAndCalendar } from '../components/Integrations';
 import { PartnerSettings } from '../components/Partner';
 import { MfaSettings } from '../components/Mfa';
 import { VehiclesEditor } from '../components/Vehicles';
-import { IconLeft } from '../components/Icons';
+import { SubHead } from '../components/Ui';
 import { api, post, signOut } from '../lib/api';
 import { enablePush, pushState, type PushState } from '../lib/push';
 import { speakReply, unlockSpeech } from '../lib/voice';
 
-export function SettingsScreen() {
-  const { settings, setSettings, cfg, toast, goto } = useApp();
+export function SettingsScreen({ onBack }: { onBack: () => void }) {
+  const { settings, setSettings, cfg, toast } = useApp();
   const [s, set] = useState<Settings>(settings);
   const [busy, setBusy] = useState(false);
   const [keys, setKeys] = useState<Record<string, null | { start: string; length: number; end: string; hasSpaces: boolean }>>({});
@@ -32,11 +32,8 @@ export function SettingsScreen() {
 
   return (
     <>
-      <div className="topbar">
-        <button className="icon-btn" aria-label="Назад" onClick={() => goto('today')}><IconLeft /></button>
-        <h1 style={{ flex: 1 }}>Настройки</h1>
-      </div>
-      <div className="card">
+      <SubHead title="Настройки" onBack={onBack} />
+      <div className="box">
         <h2>Помощник</h2>
         <label className="field"><span>Имя помощника</span><input value={s.assistant_name} onChange={(e) => upd('assistant_name', e.target.value)} maxLength={40} /></label>
         <label className="field"><span>Как обращаться ко мне</span><input value={s.owner_name} onChange={(e) => upd('owner_name', e.target.value)} /></label>
@@ -53,9 +50,9 @@ export function SettingsScreen() {
             </div>
           </div>
         )}
-        <label className="row"><span className="main">Озвучивать ответы на голосовые команды</span><input type="checkbox" checked={s.speak_replies} onChange={(e) => upd('speak_replies', e.target.checked)} style={{ width: 24, height: 24 }} /></label>
+        <label className="lrow"><span className="main">Озвучивать ответы на голосовые команды</span><input type="checkbox" checked={s.speak_replies} onChange={(e) => upd('speak_replies', e.target.checked)} style={{ width: 24, height: 24 }} /></label>
       </div>
-      <div className="card">
+      <div className="box">
         <h2>Уведомления</h2>
         <p className="sub" style={{ margin: '0 0 8px' }}>
           {push === 'on' && 'Включены: напоминания о событиях, «освободилось окошко», итоги звонков.'}
@@ -73,13 +70,13 @@ export function SettingsScreen() {
       <MfaSettings />
       <PartnerSettings />
       <SiriAndCalendar />
-      <div className="card">
+      <div className="box">
         <h2>Утренняя сводка</h2>
-        <label className="row"><span className="main">Присылать уведомлением</span><input type="checkbox" checked={s.briefing_push} onChange={(e) => upd('briefing_push', e.target.checked)} style={{ width: 24, height: 24 }} /></label>
+        <label className="lrow"><span className="main">Присылать уведомлением</span><input type="checkbox" checked={s.briefing_push} onChange={(e) => upd('briefing_push', e.target.checked)} style={{ width: 24, height: 24 }} /></label>
         {s.briefing_push && <label className="field"><span>Во сколько</span><input type="time" value={s.briefing_time} onChange={(e) => upd('briefing_time', e.target.value)} /></label>}
-        <label className="row"><span className="main">Обзор недели по воскресеньям</span><input type="checkbox" checked={s.weekly_review} onChange={(e) => upd('weekly_review', e.target.checked)} style={{ width: 24, height: 24 }} /></label>
+        <label className="lrow"><span className="main">Обзор недели по воскресеньям</span><input type="checkbox" checked={s.weekly_review} onChange={(e) => upd('weekly_review', e.target.checked)} style={{ width: 24, height: 24 }} /></label>
       </div>
-      <div className="card">
+      <div className="box">
         <h2>Дорога</h2>
         <label className="field"><span>Город (время шаббата и погода)</span>
           <select value={s.city} onChange={(e) => upd('city', e.target.value)}>
@@ -94,7 +91,7 @@ export function SettingsScreen() {
         </div>
       </div>
       <VehiclesEditor value={s.vehicles ?? []} onChange={(v) => upd('vehicles', v)} />
-      <div className="card">
+      <div className="box">
         <h2>Барбер (Calmark)</h2>
         <label className="field"><span>Страница</span><input value={s.calmark.url} onChange={(e) => upd('calmark', { ...s.calmark, url: e.target.value })} /></label>
         <div className="grid2">
@@ -113,7 +110,7 @@ export function SettingsScreen() {
           </label>
         </div>
       </div>
-      <div className="card">
+      <div className="box">
         <h2>Звонки</h2>
         <label className="field"><span>Лимит цены без моего согласия, ₪</span>
           <input type="number" inputMode="numeric" value={s.call_price_limit ?? ''} onChange={(e) => upd('call_price_limit', e.target.value === '' ? null : Number(e.target.value))} placeholder="Не задан" />
@@ -121,21 +118,21 @@ export function SettingsScreen() {
       </div>
       <button className="btn primary block" onClick={save} disabled={busy}>Сохранить</button>
 
-      <div className="card" style={{ marginTop: 20 }}>
+      <div className="box" style={{ marginTop: 20 }}>
         <h2>Интеграции</h2>
         {cfg.integrations.map((i) => (
-          <div key={i.key} className="row">
+          <div key={i.key} className="lrow">
             <div className="main"><div className="title">{i.label}</div><div className="meta">{i.note}</div></div>
             <ModeChip mode={i.mode} />
           </div>
         ))}
       </div>
-      <div className="card">
+      <div className="box">
         <h2>Ключи на сервере</h2>
         {([['anthropic', 'Anthropic (Claude)', 'sk-ant-api03-'], ['openai', 'OpenAI (речь)', 'sk-proj-']] as const).map(([k, label, prefix]) => {
           const f = keys[k];
           return (
-            <div key={k} className="row">
+            <div key={k} className="lrow">
               <div className="main">
                 <div className="title">{label}</div>
                 <div className="meta tnum">

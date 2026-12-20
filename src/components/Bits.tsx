@@ -21,7 +21,7 @@ export function StatusChip({ status }: { status: Errand['status'] }) {
 export function EventRow({ ev, showDate }: { ev: CalendarEvent; showDate?: string }) {
   const { openEvent } = useApp();
   return (
-    <div className={`row tap ${ev.status === 'pending' ? 'pending' : ''}`} onClick={() => openEvent(ev)} role="button">
+    <div className={`lrow tap ${ev.status === 'pending' ? 'pending' : ''}`} onClick={() => openEvent(ev)} role="button">
       <div className="time">{ev.all_day ? 'день' : toLocalTime(ev.start_at)}</div>
       <div className="main">
         <div className="title">{areaOf(ev) === 'work' ? '💼 ' : ''}{ev.title}{ev.recurrence ? ' ↻' : ''}</div>

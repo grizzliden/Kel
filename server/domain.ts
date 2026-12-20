@@ -105,7 +105,7 @@ export async function createEvent(s: UserStore, input: EventInput) {
     ...t,
     location: input.location ?? null,
     kind: input.kind ?? 'event',
-    ...(input.area === 'work' ? { area: 'work' } : {}), // поле пишем только для работы — совместимо до миграции 0005
+    ...(input.area === 'work' || input.area === 'home' ? { area: input.area } : {}), // «личное» не пишем — совместимо со старыми базами
     status: input.status ?? 'confirmed',
     reminder_min: input.reminder_min ?? (t.all_day ? null : 30),
     notes: input.notes ?? null,
@@ -166,7 +166,7 @@ export async function updateEvent(s: UserStore, id: string, p: EventPatch, scope
   if (!ev) throw new Error('Событие не найдено');
   const patch: Record<string, any> = {};
   for (const k of ['title', 'location', 'status', 'reminder_min', 'notes'] as const) if (p[k] !== undefined) patch[k] = p[k];
-  if (p.area !== undefined && (p.area === 'work' || (ev as any).area)) patch.area = p.area === 'work' ? 'work' : 'personal';
+  if (p.area !== undefined && (p.area === 'work' || p.area === 'home' || (ev as any).area)) patch.area = p.area === 'work' || p.area === 'home' ? p.area : 'personal';
   if (p.recurrence !== undefined) patch.recurrence = isRecurrence(p.recurrence) ? p.recurrence : null;
   if (p.reminder_min !== undefined && (ev as any).reminded_at) patch.reminded_at = null;
   if (p.date || p.start_time !== undefined || p.end_time !== undefined || p.duration_min) {
@@ -264,7 +264,7 @@ export async function createTask(s: UserStore, input: TaskInput) {
   return s.insert<Task>('tasks', {
     title: input.title.trim(),
     kind: input.kind ?? 'task',
-    ...(input.area === 'work' ? { area: 'work' } : {}),
+    ...(input.area === 'work' || input.area === 'home' ? { area: input.area } : {}),
     due_at,
     notes: input.notes ?? null,
     checklist: (input.checklist ?? []).map((text) => ({ text, done: false })),

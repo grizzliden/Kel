@@ -23,7 +23,7 @@ export function EventEditor({ initial, onClose }: { initial: Partial<CalendarEve
   const [location, setLocation] = useState(initial.location ?? '');
   const [reminder, setReminder] = useState<number | null>(initial.reminder_min === undefined ? 30 : initial.reminder_min);
   const [kind, setKind] = useState<CalendarEvent['kind']>(initial.kind ?? 'event');
-  const [area, setArea] = useState<'personal' | 'work'>(initial.area === 'work' ? 'work' : 'personal');
+  const [area, setArea] = useState<'personal' | 'home' | 'work'>(initial.area === 'work' || initial.area === 'home' ? initial.area : 'personal');
   const [notes, setNotes] = useState(initial.notes ?? '');
   const [repeat, setRepeat] = useState<string>(recToKey(initial.recurrence));
   const [until, setUntil] = useState(initial.recurrence?.until ?? '');
@@ -48,7 +48,7 @@ export function EventEditor({ initial, onClose }: { initial: Partial<CalendarEve
     const body: Record<string, any> = {
       title: title.trim(), date, start_time: allDay ? null : start, end_time: allDay ? null : end,
       location: location.trim() || null, reminder_min: reminder, kind, notes: notes.trim() || null,
-      ...(area === 'work' || initial.area ? { area } : {}),
+      ...(area !== 'personal' || initial.area ? { area } : {}),
     };
     let scope = 'one';
     if (isOccurrence) {
@@ -89,7 +89,8 @@ export function EventEditor({ initial, onClose }: { initial: Partial<CalendarEve
       {kind !== 'shift' && (
         <div className="seg">
           <button className={area === 'personal' ? 'on' : ''} onClick={() => setArea('personal')}>Личное</button>
-          <button className={area === 'work' ? 'on' : ''} onClick={() => setArea('work')}>💼 Работа</button>
+          <button className={area === 'home' ? 'on' : ''} onClick={() => setArea('home')}>Дом</button>
+          <button className={area === 'work' ? 'on' : ''} onClick={() => setArea('work')}>Работа</button>
         </div>
       )}
       <label className="field"><span>Дата</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>

@@ -8,7 +8,7 @@ const blank = (): Vehicle => ({
 export function VehiclesEditor({ value, onChange }: { value: Vehicle[]; onChange: (v: Vehicle[]) => void }) {
   const upd = (i: number, patch: Partial<Vehicle>) => onChange(value.map((v, j) => (j === i ? { ...v, ...patch } : v)));
   return (
-    <div className="card">
+    <div className="box">
       <h2>Машины</h2>
       <p className="sub" style={{ margin: '0 0 8px' }}>Сроки станут задачами и попадут в утреннюю сводку за неделю до срока. После выполнения появится следующая.</p>
       {value.map((v, i) => (

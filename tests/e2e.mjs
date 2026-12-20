@@ -12,18 +12,19 @@ const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const shot = (n) => page.screenshot({ path: `${out}/${n}.png` });
+const micBtn = () => page.locator('.tabbar .talk-btn');
+const tab = (name) => page.locator('.tabbar').getByRole('button', { name }).click();
 const assistantSay = async (text) => {
-  await page.getByLabel('Сказать помощнику').click();
+  await micBtn().click();
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(300);
-  const before = await page.locator('.msg.assistant').count();
+  if (await page.getByLabel('Ввести текст').isVisible().catch(() => false)) await page.getByLabel('Ввести текст').click();
   await page.getByLabel('Текст команды').fill(text);
   await page.getByLabel('Отправить').click();
-  await page.waitForFunction((n) => document.querySelectorAll('.msg.assistant').length > n, before, { timeout: 15000 });
-  const reply = await page.locator('.msg.assistant').last().innerText();
-  return reply;
+  await page.locator('.voice .reply').waitFor({ timeout: 15000 });
+  return page.locator('.voice .reply').innerText();
 };
-const closeSheet = () => page.getByLabel('Закрыть').click();
+const closeSheet = () => page.locator('.voice').getByLabel('Закрыть', { exact: true }).click();
 
 // 1. Вход
 await page.goto(base);
@@ -46,31 +47,34 @@ await shot('02-assistant-text');
 await closeSheet();
 
 // 3. Голос: запись с фейкового микрофона → /api/stt (тестовый текст) → перенос события
-await page.getByLabel('Сказать помощнику').click();
-await page.getByRole('button', { name: 'Остановить запись' }).waitFor({ timeout: 5000 });
+await micBtn().click();
+await page.getByRole('button', { name: 'Остановить и отправить' }).waitFor({ timeout: 5000 });
 await page.waitForTimeout(1500);
-const before = await page.locator('.msg.assistant').count();
-await page.getByRole('button', { name: 'Остановить запись' }).click();
-await page.waitForFunction((n) => document.querySelectorAll('.msg.assistant').length > n, before, { timeout: 15000 });
-log('голос: распознано →', await page.locator('.msg.user').last().innerText());
-log('голос: ответ →', await page.locator('.msg.assistant').last().innerText());
+await page.getByRole('button', { name: 'Остановить и отправить' }).click();
+await page.locator('.voice .reply').waitFor({ timeout: 15000 });
+log('голос: распознано →', await page.locator('.voice .said').innerText().catch(() => '(в истории)'));
+log('голос: ответ →', await page.locator('.voice .reply').innerText());
 await shot('03-assistant-voice');
 await closeSheet();
 
 // 4. Календарь: событие перенесено на пятницу 18:00
-await page.getByRole('button', { name: 'Календарь' }).click();
-await page.getByRole('button', { name: 'Неделя' }).click();
-if (!(await page.getByText('Забрать машину').first().waitFor({ timeout: 2500 }).then(() => true).catch(() => false))) await page.getByLabel('Вперёд').click();
+await tab('Календарь');
+const pickView = async (v) => { await page.locator('.month-selector').click(); await page.getByRole('button', { name: v, exact: true }).click(); };
+await pickView('Неделя');
+// пятница этой или следующей недели
+let fri = page.locator('.date-button').nth(5);
+await fri.click();
+if (!(await page.getByText('Забрать машину').first().waitFor({ timeout: 2500 }).then(() => true).catch(() => false))) { await page.getByLabel(/^Вперёд/).click(); await page.locator('.date-button').nth(5).click(); }
 await page.getByText('Забрать машину').first().waitFor();
-const weekText = await page.locator('main').innerText();
-log('неделя: «Забрать машину» в пятницу 18:00:', /ПЯТНИЦА[\s\S]*?18:00[\s\S]*?Забрать машину/.test(weekText));
+const dayText = await page.locator('.events-stack').innerText();
+log('неделя: «Забрать машину» в пятницу 18:00:', /18:00[\s\S]*?Забрать машину/.test(dayText));
 await shot('04-calendar-week');
-await page.getByRole('button', { name: 'Месяц' }).click();
+await pickView('Месяц');
 await page.waitForTimeout(600);
 await shot('05-calendar-month');
 
 // 5. Ручное создание и перенос
-await page.getByRole('button', { name: 'День' }).click();
+await pickView('День');
 await page.getByLabel('Новое событие').click();
 await page.getByLabel('Название').fill('Ручная встреча');
 await page.locator('input[type=time]').first().fill('15:00');
@@ -80,14 +84,15 @@ await page.getByText('Ручная встреча').first().click();
 await page.locator('input[type=time]').first().fill('16:30');
 await page.getByRole('button', { name: 'Сохранить' }).click();
 await page.waitForTimeout(500);
-log('ручной перенос → 16:30:', (await page.locator('.hours').innerText()).includes('16:30–17:30'));
+log('ручной перенос → 16:30:', /16:30\s*17:30\s*Ручная встреча/.test(await page.locator('.events-stack').innerText()));
 await shot('06-calendar-day');
 
 // 6. Calmark: пятница после 14:00 занята → воскресенье
 r = await assistantSay('Запиши меня к Гасану на пятницу после 14:00. Если всё занято, покажи воскресенье');
 log('барбер →', r);
 await closeSheet();
-await page.getByRole('button', { name: /Поручения/ }).click();
+await tab(/^Дела/);
+await page.getByRole('button', { name: 'Поручения', exact: true }).click();
 await page.locator('.errand').first().waitFor();
 await shot('07-errands-choice');
 await page.getByRole('button', { name: /воскресенье.* — Gasan/ }).first().click();
@@ -99,7 +104,8 @@ await shot('08-errands-booked');
 r = await assistantSay('Позвони в сервис Fiat в Ришоне и запиши Ducato на воскресенье после 16:00');
 log('звонок →', r);
 await closeSheet();
-await page.getByRole('button', { name: /Поручения/ }).click();
+await tab(/^Дела/);
+await page.getByRole('button', { name: 'Поручения', exact: true }).click();
 await page.getByText('Звонок: сервис Fiat в Ришоне').first().waitFor();
 await shot('09-errands-call');
 
@@ -108,11 +114,18 @@ r = await assistantSay('Что у меня в воскресенье и есть
 log('расписание →', r);
 await closeSheet();
 
-await page.getByRole('button', { name: 'Сегодня' }).click();
+await tab('Сегодня');
 await page.waitForTimeout(1200);
 await shot('10-today');
+await tab('Ещё');
 await page.getByLabel('Настройки').click();
 await shot('11-settings');
+await page.getByLabel('Назад').click();
+await page.getByRole('button', { name: 'Оформление' }).click();
+await page.getByLabel('Тёмная').click();
+await tab('Сегодня');
+await page.waitForTimeout(600);
+await shot('12-today-dark');
 
 log('ошибки страницы:', errors.length ? errors : 'нет');
 await browser.close();

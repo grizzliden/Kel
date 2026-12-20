@@ -197,7 +197,7 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
       done.push(`заметка «${body}»`);
       continue;
     }
-    const area = isWork(raw) ? 'work' : undefined;
+    const area = isWork(raw) ? 'work' : isHome(raw) ? 'home' : undefined;
     const rh = findRecurrence(raw, today);
     const d = findDate(raw, today);
     const tm = findTime(raw);
@@ -244,6 +244,12 @@ export async function runLocal(s: UserStore, text: string, history: ChatMessage[
 
 
 /** Рабочее дело? «После работы» — личное время, не работа. */
+/** Домашние дела: покупки в дом, уборка, ремонт, счета за квартиру. */
+export function isHome(text: string): boolean {
+  const t = norm(text);
+  return /по\s+дому|для\s+дома|домой\s+купить|уборк|убрать|пропылесос|помыть\s+(пол|посуд|окн)|стирк|постират|ремонт|починить|сантехник|электрик|мастер[ау]?\b|кондиционер|бойлер|арнон|ארנונה|ваад|за\s+(свет|воду|газ|электричеств)|счёт\s+за\s+(свет|воду|газ)|счет\s+за\s+(свет|воду|газ)|цвет[ыа]\b|полить|растени|фильтр|мусор/.test(t);
+}
+
 export function isWork(text: string): boolean {
   const t = norm(text).replace(/после\s+работы/g, '');
   return /по\s+работе|на\s+работ|рабоч|смен[аеуы]|офис|клиент|заказчик|отч[её]т|совещани|планерк|созвон|коллег|начальник|шеф[ау]?\b|дедлайн|проект/.test(t);

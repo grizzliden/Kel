@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { CalendarEvent, Errand, Task } from '../../shared/types';
-import { humanDate, now, todayISODate, toLocalDate, toLocalTime, untilDay } from '../../shared/time';
+import { ERRAND_STATUS_LABEL } from '../../shared/types';
+import { humanDate, todayISODate, toLocalDate, toLocalTime } from '../../shared/time';
 import { useApp } from '../App';
-import { EventRow, StatusChip } from '../components/Bits';
-import { IconGear, IconPlus } from '../components/Icons';
-import { api, patch } from '../lib/api';
+import { Icon, type IconName } from '../components/Icon';
+import { TaskRow } from '../components/TaskRow';
+import { IconTile, LinkBtn, SectionHeader, TitleRow } from '../components/Ui';
+import { Sheet } from '../components/Sheet';
+import { api } from '../lib/api';
 import { UpcomingBirthdays } from '../components/Birthdays';
 import { ShiftAndPartner } from '../components/Partner';
 
@@ -16,127 +19,164 @@ interface Today {
   nextWithPlace: CalendarEvent | null;
 }
 
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Иконка и цвет поручения как в макете. */
+export function errandLook(e: Errand): [IconName, string] {
+  if (e.type === 'message') return ['MessageCircle', 'green'];
+  if (e.type === 'call') return ['Phone', 'blue'];
+  if (e.type === 'research') return ['SearchCheck', 'amber'];
+  if (e.type === 'calmark_booking' || e.type === 'calmark_watch') return ['Scissors', 'peach'];
+  if (/достав|delivery|משלוח|ikea/i.test(e.title)) return ['Package', 'peach'];
+  return ['CalendarCheck', 'purple'];
+}
+
 export function TodayScreen() {
-  const { version, settings, openAssistant, openEvent, goto, refresh } = useApp();
+  const { version, settings, openEvent, goto } = useApp();
   const [d, setD] = useState<Today | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [along, setAlong] = useState<{ task: Task; event: CalendarEvent; reason: string }[]>([]);
   const [err, setErr] = useState('');
+  const [alerts, setAlerts] = useState(false);
   const today = todayISODate();
 
   useEffect(() => {
     api<Today>('/today').then(setD).catch((e) => setErr(e.message));
-    api<{ tasks: Task[] }>('/tasks').then((r) => setTasks(r.tasks.filter((t) => t.kind === 'task').slice(0, 6))).catch(() => {});
+    api<{ tasks: Task[] }>('/tasks').then((r) => setTasks(r.tasks.filter((t) => t.kind === 'task' && !t.done && (!t.due_at || toLocalDate(t.due_at) <= today)).slice(0, 4))).catch(() => {});
     api<{ suggestions: any[] }>(`/along?date=${today}`).then((r) => setAlong(r.suggestions)).catch(() => {});
   }, [version, today]);
 
   const upcoming = d?.events.filter((e) => !e.all_day && Date.parse(e.end_at) > Date.now()) ?? [];
   const next = upcoming[0];
-  const hour = now().hour;
+  const trip = d?.travel && d.nextWithPlace ? d.nextWithPlace : null;
+  const attention = d?.attention ?? [];
+  const working = (d?.waiting ?? []).filter((e) => !attention.some((a) => a.id === e.id));
+  const info = [
+    d?.weather ? `${d.weather.icon} ${d.weather.tmin}–${d.weather.tmax}°${d.weather.rain >= 40 ? `, дождь ${d.weather.rain}%` : ''}` : '',
+    ...(d?.jewish?.holidays ?? []),
+    d?.jewish?.candles ? `свечи ${d.jewish.candles}` : '',
+    d?.jewish?.havdalah ? `исход ${d.jewish.havdalah}` : '',
+  ].filter(Boolean).join(' · ');
+  const mapsUrl = (place: string) => (/iPhone|iPad/.test(navigator.userAgent) ? `https://maps.apple.com/?daddr=${encodeURIComponent(place)}&dirflg=d` : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place)}`);
+  const initial = (settings.owner_name || 'К').trim().charAt(0).toUpperCase();
 
   return (
     <>
-      <div className="topbar">
-        <div>
-          <h1>Сегодня</h1>
-          <div className="sub">{humanDate(today)}</div>
-          {(d?.weather || d?.jewish) && (
-            <div className="sub" style={{ fontSize: 14 }}>
-              {d.weather && <span>{d.weather.icon} {d.weather.tmin}–{d.weather.tmax}°{d.weather.rain >= 40 ? ` · дождь ${d.weather.rain}%` : ''}</span>}
-              {d.jewish?.holidays.length ? <span> · {d.jewish.holidays.join(', ')}</span> : null}
-              {d.jewish?.candles && <span> · 🕯 {d.jewish.candles}</span>}
-              {d.jewish?.havdalah && <span> · исход {d.jewish.havdalah}</span>}
-            </div>
-          )}
+      <TitleRow title="Сегодня" sub={<button type="button" onClick={() => goto('calendar', today)}>{cap(humanDate(today))}</button>}>
+        <div className="row user-actions">
+          <button type="button" className="bell is-circ" aria-label="Уведомления" onClick={() => setAlerts(true)}><Icon name="Bell" size={23} />{(attention.length > 0 || !!d?.text) && <i />}</button>
+          <button type="button" className="is-circ face-btn" aria-label="Профиль" onClick={() => goto('more')}><span className="portrait initials me" style={{ ['--size' as any]: '42px' }}><span>{initial}</span></span></button>
         </div>
-        <button className="icon-btn" aria-label="Настройки" onClick={() => goto('settings')}><IconGear /></button>
-      </div>
+      </TitleRow>
       {err && <p className="err">{err}</p>}
 
-      {next ? (
-        <div className="card hero" role="button" onClick={() => openEvent(next)}>
-          <div className="sub">{Date.parse(next.start_at) <= Date.now() ? 'Сейчас' : `Ближайшее · в ${toLocalTime(next.start_at)}`}</div>
-          <h3>{next.title}</h3>
-          {next.location && <div className="sub">{next.location}</div>}
-          {d?.travel && d.nextWithPlace?.id === next.id && (
-            <div style={{ marginTop: 8 }}>
-              🚗 Выезжать в <b className="tnum">{toLocalTime(d.travel.depart_at)}</b>
-              <div className="sub" style={{ fontSize: 13 }}>в пути ~{d.travel.duration_min} мин + {d.travel.buffer_min} на парковку · рассчитано в {toLocalTime(d.travel.computed_at)}{d.travel.mode === 'test' ? ' · оценка (тест)' : ''}</div>
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="card hero">
-          <div className="sub">На сегодня больше ничего</div>
-          <h3>Свободно</h3>
-        </div>
-      )}
-
-      {hour < 12 && d?.text && (
-        <div className="card">
-          <h2>Утренняя сводка</h2>
-          <div style={{ whiteSpace: 'pre-wrap' }}>{d.text}</div>
-        </div>
-      )}
-
-      {!!d?.attention.length && (
-        <div className="card">
-          <h2>Нужен ваш ответ</h2>
-          {d.attention.map((e) => (
-            <div key={e.id} className="row tap" onClick={() => goto('errands', e.id)}>
-              <div className="main"><div className="title">{e.title}</div><div className="meta">{e.question?.slice(0, 90)}</div></div>
-              <StatusChip status={e.status} />
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="card">
-        <h2 style={{ display: 'flex', justifyContent: 'space-between' }}>Расписание<button className="chip" style={{ border: 'none' }} onClick={() => openEvent({ date: today })}><IconPlus /> событие</button></h2>
-        {d && !d.events.length && <p className="empty">Событий нет</p>}
-        {d?.events.map((e) => <EventRow key={e.id} ev={e} />)}
-      </div>
+      <section className="trip">
+        {trip && d?.travel ? (
+          <>
+            <button type="button" className="trip-caption" onClick={() => openEvent(trip)}>
+              <span className="trip-label">Выезжать в</span>
+              <time className="hero-time">{toLocalTime(d.travel.depart_at)}</time>
+              <span className="trip-sub">{trip.title} <span>·</span> <time>{toLocalTime(trip.start_at)}</time></span>
+              {d.travel.mode === 'test' && <span className="weather">в пути ~{d.travel.duration_min} мин (оценка)</span>}
+            </button>
+            {trip.location && <a className="route-btn" href={mapsUrl(trip.location)} target="_blank" rel="noopener noreferrer"><Icon name="Navigation" size={17} filled /> Маршрут</a>}
+          </>
+        ) : next ? (
+          <>
+            <button type="button" className="trip-caption" onClick={() => openEvent(next)}>
+              <span className="trip-label">{Date.parse(next.start_at) <= Date.now() ? 'Сейчас' : 'Дальше в'}</span>
+              <time className="hero-time">{toLocalTime(next.start_at)}</time>
+              <span className="trip-sub">{next.title}</span>
+              {info && <span className="weather">{info}</span>}
+            </button>
+            {next.location ? <a className="route-btn" href={mapsUrl(next.location)} target="_blank" rel="noopener noreferrer"><Icon name="Navigation" size={17} filled /> Маршрут</a>
+              : <button type="button" className="route-btn" onClick={() => goto('calendar', today)}><Icon name="CalendarDays" size={17} /> День</button>}
+          </>
+        ) : (
+          <>
+            <div className="free-time"><h3>Утро без спешки</h3><p>Ближайших поездок нет</p>{info && <p className="weather">{info}</p>}</div>
+            <button type="button" className="btn graphite" onClick={() => openEvent({ date: today })}><Icon name="Plus" size={19} />Добавить</button>
+          </>
+        )}
+      </section>
 
       <ShiftAndPartner hasShiftToday={!!d?.events.some((e) => e.kind === 'shift')} />
-      <UpcomingBirthdays />
 
-      {!!tasks.length && (
-        <div className="card">
-          <h2>Задачи</h2>
-          {tasks.map((t) => {
-            const overdue = t.due_at && Date.parse(t.due_at) < Date.now();
-            return (
-              <div key={t.id} className="row">
-                <button className="check" aria-label="Выполнено" onClick={async () => { await patch(`/tasks/${t.id}`, { done: true }); refresh(); }} />
-                <div className="main">
-                  <div className="title">{t.area === 'work' ? '💼 ' : ''}{t.title}</div>
-                  {t.due_at && <div className={`meta ${overdue ? 'overdue' : ''}`}>{untilDay(toLocalDate(t.due_at))}{toLocalTime(t.due_at) !== '23:59' ? ` ${toLocalTime(t.due_at)}` : ''}</div>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+      {attention.length ? (
+        <>
+          <SectionHeader label="Нужен ответ" count={attention.length} after={<LinkBtn label="Все" icon="ChevronRight" onClick={() => goto('errands')} />} />
+          <div className="card rows request-card">
+            {attention.map((e) => {
+              const [icon, tone] = errandLook(e);
+              return (
+                <button key={e.id} type="button" className="action-row" onClick={() => goto(e.type === 'message' ? 'messages' : 'errands', e.id)}>
+                  <IconTile icon={icon} tone={tone} />
+                  <span className="row-copy"><b>{e.title}</b><span className="clamp2">{e.question ?? ERRAND_STATUS_LABEL[e.status]}</span></span>
+                  <Icon name="ChevronRight" size={18} className="row-chevron" />
+                </button>
+              );
+            })}
+          </div>
+        </>
+      ) : d && (
+        <div className="all-done card"><span className="done-sign"><Icon name="CheckCheck" size={22} /></span><span className="row-copy"><b>Все ответы даны</b><span>Решения сохранены в «Делах»</span></span></div>
       )}
+
+      <SectionHeader label="Задачи" after={<LinkBtn label="Все" icon="ChevronRight" onClick={() => goto('tasks')} />} />
+      <div className="card rows">
+        {tasks.map((t) => <TaskRow key={t.id} t={t} />)}
+        {!tasks.length && <p className="padding muted">На сегодня всё готово</p>}
+      </div>
 
       {!!along.length && (
-        <div className="card">
-          <h2>Можно сделать по пути</h2>
-          {along.map((a, i) => <div key={i} className="row"><div className="main"><div className="title">{a.task.title}</div><div className="meta">{a.reason}</div></div></div>)}
-        </div>
+        <>
+          <SectionHeader label="По пути" />
+          <div className="card rows">
+            {along.map((a, i) => (
+              <div key={i} className="action-row"><IconTile icon="Route" tone="green" /><span className="row-copy"><b>{a.task.title}</b><span>{a.reason}</span></span></div>
+            ))}
+          </div>
+        </>
       )}
 
-      {!!d?.waiting.filter((e) => !d.attention.includes(e)).length && (
-        <div className="card">
-          <h2>{settings.assistant_name} работает</h2>
-          {d.waiting.filter((e) => !d.attention.some((a) => a.id === e.id)).map((e) => (
-            <div key={e.id} className="row tap" onClick={() => goto('errands', e.id)}>
-              <div className="main"><div className="title">{e.title}</div></div><StatusChip status={e.status} />
+      {!!working.length && (
+        <>
+          <SectionHeader label={`${settings.assistant_name} работает`} />
+          <div className="card rows">
+            {working.map((e) => {
+              const [icon, tone] = errandLook(e);
+              return (
+                <button key={e.id} type="button" className="action-row" onClick={() => goto(e.type === 'message' ? 'messages' : 'errands', e.id)}>
+                  <IconTile icon={icon} tone={tone} />
+                  <span className="row-copy"><b>{e.title}</b><span>{ERRAND_STATUS_LABEL[e.status]}</span></span>
+                  <Icon name="ChevronRight" size={18} className="row-chevron" />
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      <UpcomingBirthdays />
+
+      {alerts && (
+        <Sheet title="Уведомления" onClose={() => setAlerts(false)}>
+          {d?.text ? <><p className="sheet-label">Утренняя сводка</p><p className="hint" style={{ whiteSpace: 'pre-wrap' }}>{d.text}</p></> : <p className="hint">Сводки пока нет.</p>}
+          {!!attention.length && (
+            <div className="card rows">
+              {attention.map((e) => {
+                const [icon, tone] = errandLook(e);
+                return (
+                  <button key={e.id} type="button" className="action-row" onClick={() => { setAlerts(false); goto(e.type === 'message' ? 'messages' : 'errands', e.id); }}>
+                    <IconTile icon={icon} tone={tone} /><span className="row-copy"><b>{e.title}</b><span>{ERRAND_STATUS_LABEL[e.status]}</span></span>
+                  </button>
+                );
+              })}
             </div>
-          ))}
-        </div>
+          )}
+          <button type="button" className="btn secondary-button wide" onClick={() => { setAlerts(false); goto('settings'); }}><Icon name="Settings" size={19} />Настроить уведомления</button>
+        </Sheet>
       )}
-
-      <button className="btn block" style={{ marginTop: 8 }} onClick={() => openAssistant()}>Написать помощнику</button>
     </>
   );
 }

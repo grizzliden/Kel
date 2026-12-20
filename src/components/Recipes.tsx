@@ -24,10 +24,10 @@ export function RecipesView() {
         <input className="input" placeholder="Поиск: курица, суп, быстро…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Поиск рецептов" />
         <button className="btn primary" onClick={() => setAdding(true)}>+ Рецепт</button>
       </div>
-      <div className="card">
-        {!sorted.length && <p className="empty">{q ? 'Ничего не нашлось' : 'Рецептов пока нет. Можно надиктовать: «Запиши рецепт…», вставить текст, ссылку или скинуть фото.'}</p>}
+      <div className="box">
+        {!sorted.length && <p className="none">{q ? 'Ничего не нашлось' : 'Рецептов пока нет. Можно надиктовать: «Запиши рецепт…», вставить текст, ссылку или скинуть фото.'}</p>}
         {sorted.map((r) => (
-          <div key={r.id} className="row tap" role="button" onClick={() => setOpen(r)}>
+          <div key={r.id} className="lrow tap" role="button" onClick={() => setOpen(r)}>
             <div className="time" style={{ fontSize: 22 }}>{r.favorite ? '⭐' : '🍳'}</div>
             <div className="main">
               <div className="title">{r.title}</div>
@@ -106,7 +106,7 @@ function RecipeSheet({ recipe, onClose, onChanged }: { recipe: Recipe; onClose: 
     <Sheet title={r.title} onClose={onClose}>
       <p className="sub" style={{ marginTop: 0 }}>{[r.time_min && `⏱ ${r.time_min} мин`, ...r.tags].filter(Boolean).join(' · ')}</p>
       {r.servings && (
-        <div className="row" style={{ borderTop: 'none' }}>
+        <div className="lrow" style={{ borderTop: 'none' }}>
           <span className="main">Порций</span>
           <button className="icon-btn" aria-label="Меньше" onClick={() => setServings(Math.max(1, (servings ?? 1) - 1))}>−</button>
           <b className="tnum" style={{ minWidth: 28, textAlign: 'center' }}>{servings}</b>

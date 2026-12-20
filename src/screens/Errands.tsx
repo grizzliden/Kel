@@ -6,23 +6,33 @@ import { useApp } from '../App';
 import { ModeChip, StatusChip } from '../components/Bits';
 import { api, post } from '../lib/api';
 import { safeHref } from '../lib/safe';
+import { Icon } from '../components/Icon';
 
-export function ErrandsScreen({ focusId }: { focusId?: string }) {
-  const { version } = useApp();
-  const [items, setItems] = useState<Errand[]>([]);
-  useEffect(() => { api<{ errands: Errand[] }>('/errands').then((r) => setItems(r.errands)).catch(() => {}); }, [version]);
+export function ErrandsScreen({ focusId, only }: { focusId?: string; only: 'errands' | 'messages' }) {
+  const { version, settings } = useApp();
+  const [all, setAll] = useState<Errand[] | null>(null);
+  useEffect(() => { api<{ errands: Errand[] }>('/errands').then((r) => setAll(r.errands)).catch(() => setAll([])); }, [version]);
+  const items = (all ?? []).filter((e) => (only === 'messages') === (e.type === 'message'));
   const attention = items.filter((e) => ATTENTION_STATUSES.includes(e.status));
   const active = items.filter((e) => ACTIVE_STATUSES.includes(e.status) && !ATTENTION_STATUSES.includes(e.status));
   const done = items.filter((e) => !ACTIVE_STATUSES.includes(e.status));
+  const head = (label: string, n?: number) => <div className="list-title between"><h3>{label}{n ? <span className="count">{n}</span> : null}</h3></div>;
   return (
     <>
-      <div className="topbar"><h1>Поручения</h1></div>
-      {!items.length && <p className="empty">Пока поручений нет. Скажите, например: «Запиши меня к Гасану на пятницу после 14:00».</p>}
-      {!!attention.length && <div className="section-title">Нужен ваш ответ</div>}
+      {all && !items.length && (
+        <div className="empty">
+          <span><Icon name={only === 'messages' ? 'MessageCircle' : 'CheckCheck'} size={32} /></span>
+          <p>{only === 'messages' ? 'Сообщений пока нет' : 'Поручений пока нет'}</p>
+          <span className="hint" style={{ background: 'none', width: 'auto', height: 'auto', display: 'block', color: 'var(--secondary)' }}>
+            {only === 'messages' ? `Скажите ${settings.assistant_name}у: «Напиши в воскресенье в Тамярбу про фильтр от накипи»` : 'Скажите, например: «Запиши меня к Гасану на пятницу после 14:00»'}
+          </span>
+        </div>
+      )}
+      {!!attention.length && head('Нужен ответ', attention.length)}
       {attention.map((e) => <ErrandCard key={e.id} e={e} focus={e.id === focusId} />)}
-      {!!active.length && <div className="section-title">В работе</div>}
+      {!!active.length && head(only === 'messages' ? 'Запланировано' : 'В работе')}
       {active.map((e) => <ErrandCard key={e.id} e={e} focus={e.id === focusId} />)}
-      {!!done.length && <div className="section-title">Завершено</div>}
+      {!!done.length && head(only === 'messages' ? 'Отправлено' : 'Решения')}
       {done.map((e) => <ErrandCard key={e.id} e={e} focus={e.id === focusId} />)}
     </>
   );
@@ -56,7 +66,7 @@ function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
   const canCancel = ACTIVE_STATUSES.includes(e.status);
 
   return (
-    <div ref={ref} className="card errand" style={focus ? { outline: '2px solid var(--accent)' } : undefined}>
+    <div ref={ref} className="box errand" style={focus ? { outline: '2px solid var(--accent)', outlineOffset: 2 } : undefined}>
       <div className="head">
         <div>
           <div className="sub" style={{ fontSize: 13 }}>{TYPE_LABEL[e.type]} · {relativeDay(toLocalDate(e.updated_at))} {toLocalTime(e.updated_at)}</div>
@@ -92,7 +102,7 @@ function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
         </div>
       )}
       {event && (
-        <div className="row tap" onClick={() => goto('calendar', toLocalDate(event.start_at))} style={{ marginTop: 8 }}>
+        <div className="lrow tap" onClick={() => goto('calendar', toLocalDate(event.start_at))} style={{ marginTop: 8 }}>
           <div className="main"><div className="title">📅 {event.title}</div><div className="meta">{relativeDay(toLocalDate(event.start_at))} {fmtRange(event.start_at, event.end_at)}{event.status === 'pending' ? ' · не подтверждено' : ''}</div></div>
         </div>
       )}
@@ -111,7 +121,7 @@ function ErrandCard({ e, focus }: { e: Errand; focus: boolean }) {
       {!!transcript.length && (
         <details>
           <summary>Разговор ({transcript.length})</summary>
-          <div className="transcript">
+          <div className="call-log">
             {transcript.map((t, i) => <p key={i} className="he"><b>{t.who === 'agent' ? settings.assistant_name : 'Собеседник'}:</b> {t.text}</p>)}
           </div>
         </details>
@@ -138,7 +148,7 @@ function MessageThread({ e }: { e: Errand }) {
         </div>
       ))}
       {draft && (
-        <div className="cheat">
+        <div className="draft">
           <div className="sub" style={{ fontSize: 13 }}>Текст для отправки:</div>
           <p dir="rtl" style={{ textAlign: 'right', fontSize: 18, margin: '6px 0' }}>{draft.he}</p>
           <p className="sub" style={{ margin: 0 }}>{draft.ru}</p>

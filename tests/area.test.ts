@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarEvent, Task } from '../shared/types.js';
 import { areaOf } from '../shared/types.js';
 import { handleMessage } from '../server/assistant/index.js';
-import { isWork } from '../server/assistant/local.js';
+import { isHome, isWork } from '../server/assistant/local.js';
 import { createEvent } from '../server/domain.js';
 import type { UserStore } from '../server/store/types.js';
 import { freshStore } from './helpers.js';
@@ -28,5 +28,14 @@ describe('личное и работа', () => {
   it('смена — всегда работа', async () => {
     const { event } = await createEvent(s, { title: 'Смена', date: '2026-12-03', start_time: '08:00', end_time: '16:00', kind: 'shift' });
     expect(areaOf(event)).toBe('work');
+  });
+  it('дом: слова и сохранение', async () => {
+    expect(isHome('Полить цветы завтра в 9')).toBe(true);
+    expect(isHome('Оплатить ארנונה до пятницы')).toBe(true);
+    expect(isHome('Вызвать мастера по кондиционеру')).toBe(true);
+    expect(isHome('Забрать машину')).toBe(false);
+    await handleMessage(s, 'Завтра полить цветы');
+    const tasks = await s.list<Task>('tasks', {});
+    expect(areaOf(tasks.find((t) => /полить цветы/i.test(t.title))!)).toBe('home');
   });
 });

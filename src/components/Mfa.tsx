@@ -36,7 +36,7 @@ export function MfaSettings() {
   if (!mfaSupported()) return null;
   const on = !!factors?.length;
   return (
-    <div className="card">
+    <div className="box">
       <h2>Двухфакторный вход</h2>
       <p className="sub" style={{ margin: '0 0 8px' }}>
         {on ? 'Включён: при входе нужен код из приложения-аутентификатора.' : 'Защита на случай, если пароль узнают: при входе понадобится ещё код из приложения «Пароли» (iOS 18), Google Authenticator или 1Password.'}

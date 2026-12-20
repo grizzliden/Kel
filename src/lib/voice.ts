@@ -12,7 +12,23 @@ export function voiceMode(serverStt: boolean): VoiceMode {
   return 'none';
 }
 
-export interface Recorder { stop: () => Promise<string>; cancel: () => void }
+export interface Recorder { stop: () => Promise<string>; cancel: () => void; level?: () => number }
+
+/** Громкость микрофона 0…1 для анимации. */
+function meter(stream: MediaStream) {
+  try {
+    const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+    const ac: AudioContext = new AC();
+    const an = ac.createAnalyser(); an.fftSize = 512;
+    ac.createMediaStreamSource(stream).connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    let smooth = 0;
+    return {
+      level: () => { an.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += (v - 128) ** 2; const rms = Math.sqrt(s / buf.length) / 50; smooth = smooth * .7 + Math.min(1, rms) * .3; return smooth; },
+      close: () => { void ac.close().catch(() => {}); },
+    };
+  } catch { return { level: () => 0, close: () => {} }; }
+}
 
 /** Запись по кнопке. stop() возвращает распознанный текст. */
 export async function startServerRecording(): Promise<Recorder> {
@@ -22,8 +38,10 @@ export async function startServerRecording(): Promise<Recorder> {
   const chunks: Blob[] = [];
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   rec.start(250);
-  const release = () => stream.getTracks().forEach((t) => t.stop());
+  const m = meter(stream);
+  const release = () => { m.close(); stream.getTracks().forEach((t) => t.stop()); };
   return {
+    level: m.level,
     cancel: () => { try { rec.stop(); } catch { /* */ } release(); },
     stop: () =>
       new Promise((resolve, reject) => {
