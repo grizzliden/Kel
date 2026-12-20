@@ -67,7 +67,7 @@ async function cachedSupabaseUser(token: string) {
   return user;
 }
 
-export async function authenticate(authHeader: string | undefined): Promise<{ id: string; token: string; mfaRequired?: boolean } | null> {
+export async function authenticate(authHeader: string | undefined): Promise<{ id: string; token: string; email?: string | null; mfaRequired?: boolean } | null> {
   const token = authHeader?.replace(/^Bearer\s+/i, '');
   if (!token) return null;
   if (config.useSupabase) {
@@ -77,7 +77,7 @@ export async function authenticate(authHeader: string | undefined): Promise<{ id
     if (!allowed.length || !allowed.includes(user.email.toLowerCase())) return null; // закрытое приложение
     // Подключён второй фактор — без кода (aal2) данные не отдаём
     if (user.hasMfa && user.aal !== 'aal2') return { id: user.id, token, mfaRequired: true };
-    return { id: user.id, token };
+    return { id: user.id, token, email: user.email };
   }
   const u = verifyLocalToken(token);
   return u ? { id: u.id, token } : null;

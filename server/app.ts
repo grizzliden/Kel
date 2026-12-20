@@ -16,6 +16,7 @@ import { buildIcal } from './ical.js';
 import { syncVehicleTasks } from './vehicles.js';
 import { acceptInvite, createInvite, markShift, partnerSchedule, unpair } from './partner.js';
 import { extractRecipe, recipeToShopping, saveRecipe } from './flows/recipes.js';
+import { aiKeysFor, canStoreKeys, checkKey, decryptKey, encryptKey, forgetAiKeys, maskKey, withUserAi } from './aiKeys.js';
 import { ingestScreenshot, resetScan, saveWish, scanCursor, scanScreenshot, type IngestResult } from './flows/wishes.js';
 import { messageDue } from './flows/messages.js';
 import { CATEGORY_LABEL, type Wish } from '../shared/wishes.js';
@@ -130,31 +131,35 @@ const twiml = (c: any, xml: string) => c.body(xml, 200, { 'Content-Type': 'text/
 app.post('/twilio/voice', async (c) => {
   const g = await twilioGuard(c);
   if (!g.ok) return c.text('forbidden', 403);
-  const errand = (await g.s.get<Errand>('errands', g.errandId))!;
-  const settings = await g.s.getSettings();
-  const step = await agentStep(errand.params as CallRequest, [], settings.owner_name);
-  const transcript: Turn[] = [{ who: 'agent', text: step.say_he, at: new Date().toISOString() }];
-  await updateErrand(g.s, errand.id, { result: { ...errand.result, transcript } }, 'Ответили, идёт разговор');
-  return twiml(c, twimlSayGather(step.say_he, `${config.publicBaseUrl}/api/twilio/turn?e=${errand.id}`));
+  return withUserAi(g.s.userId, async () => {
+    const errand = (await g.s.get<Errand>('errands', g.errandId))!;
+    const settings = await g.s.getSettings();
+    const step = await agentStep(errand.params as CallRequest, [], settings.owner_name);
+    const transcript: Turn[] = [{ who: 'agent', text: step.say_he, at: new Date().toISOString() }];
+    await updateErrand(g.s, errand.id, { result: { ...errand.result, transcript } }, 'Ответили, идёт разговор');
+    return twiml(c, twimlSayGather(step.say_he, `${config.publicBaseUrl}/api/twilio/turn?e=${errand.id}`));
+  });
 });
 
 app.post('/twilio/turn', async (c) => {
   const g = await twilioGuard(c);
   if (!g.ok) return c.text('forbidden', 403);
-  const errand = (await g.s.get<Errand>('errands', g.errandId))!;
-  const transcript: Turn[] = [...(errand.result.transcript ?? [])];
-  const heard = g.form.SpeechResult?.trim();
-  transcript.push({ who: 'them', text: heard || '(молчание)', at: new Date().toISOString() });
-  const settings = await g.s.getSettings();
-  const step = await agentStep(errand.params as CallRequest, transcript, settings.owner_name);
-  transcript.push({ who: 'agent', text: step.say_he, at: new Date().toISOString() });
-  await g.s.update('errands', errand.id, { result: { ...errand.result, transcript } });
-  const tooLong = transcript.length > 26;
-  if ((step.end_call && step.outcome) || tooLong) {
-    await finalizeCall(g.s, errand.id, step.outcome ?? { status: 'no_agreement', summary_ru: 'Разговор затянулся и был завершён.', appointment: null, offer: null, price: null, facts_ru: [], follow_up: null });
-    return twiml(c, twimlSayHangup(step.say_he));
-  }
-  return twiml(c, twimlSayGather(step.say_he, `${config.publicBaseUrl}/api/twilio/turn?e=${errand.id}`));
+  return withUserAi(g.s.userId, async () => {
+    const errand = (await g.s.get<Errand>('errands', g.errandId))!;
+    const transcript: Turn[] = [...(errand.result.transcript ?? [])];
+    const heard = g.form.SpeechResult?.trim();
+    transcript.push({ who: 'them', text: heard || '(молчание)', at: new Date().toISOString() });
+    const settings = await g.s.getSettings();
+    const step = await agentStep(errand.params as CallRequest, transcript, settings.owner_name);
+    transcript.push({ who: 'agent', text: step.say_he, at: new Date().toISOString() });
+    await g.s.update('errands', errand.id, { result: { ...errand.result, transcript } });
+    const tooLong = transcript.length > 26;
+    if ((step.end_call && step.outcome) || tooLong) {
+      await finalizeCall(g.s, errand.id, step.outcome ?? { status: 'no_agreement', summary_ru: 'Разговор затянулся и был завершён.', appointment: null, offer: null, price: null, facts_ru: [], follow_up: null });
+      return twiml(c, twimlSayHangup(step.say_he));
+    }
+    return twiml(c, twimlSayGather(step.say_he, `${config.publicBaseUrl}/api/twilio/turn?e=${errand.id}`));
+  });
 });
 
 app.post('/twilio/status', async (c) => {
@@ -178,7 +183,7 @@ app.post('/siri', async (c) => {
   const raw = ct.includes('json') ? (await c.req.json().catch(() => ({})))?.text : await c.req.text();
   const text = String(raw ?? '').trim().slice(0, 4000);
   if (!text) return c.text('Я ничего не услышал. Повторите, пожалуйста.');
-  const r = await handleMessage(s, text);
+  const r = await withUserAi(s.userId, () => handleMessage(s, text));
   return c.text(r.reply.replace(/\n+⚠️[^\n]*/g, '').trim());
 });
 
@@ -215,7 +220,7 @@ app.post('/wishes/ingest', async (c) => {
   if (!s) return c.text('Ключ не подходит. Создайте новый в настройках Кэла.', 401);
   const img = await readShortcutImage(c);
   if (img instanceof Response) return img;
-  return c.text(ingestText(await ingestScreenshot(s, img.base64, img.mime)));
+  return c.text(ingestText(await withUserAi(s.userId, () => ingestScreenshot(s, img.base64, img.mime))));
 });
 
 // Разбор всей галереи пачками: «Команды» берут курсор, находят скриншоты раньше него и шлют по одному с датой снимка.
@@ -232,7 +237,7 @@ app.post('/wishes/scan', async (c) => {
   const takenAt = t && !isNaN(t.getTime()) ? t : null;
   const img = await readShortcutImage(c);
   if (img instanceof Response) return img;
-  const r = await scanScreenshot(s, img.base64, img.mime, takenAt, config.wishScanPerDay);
+  const r = await withUserAi(s.userId, () => scanScreenshot(s, img.base64, img.mime, takenAt, config.wishScanPerDay));
   if ('already' in r) return c.text('Уже разобран');
   if ('limit' in r) return c.text(`На сегодня хватит: ${r.limit} скриншотов. Запустите команду завтра — продолжу с того же места.`);
   return c.text(ingestText(r));
@@ -263,10 +268,13 @@ export async function tick() {
   let n = reminders;
   for (const d of due) {
     const s = getStore().service(d.user_id);
-    const e = await s.get<Errand>('errands', d.id);
-    if (e?.type === 'calmark_watch') { await checkWatch(s, e); n++; }
-    else if (e?.type === 'message') { await messageDue(s, e); n++; }
-    else if (e) await s.update('errands', e.id, { next_check_at: null });
+    n += await withUserAi(d.user_id, async () => {
+      const e = await s.get<Errand>('errands', d.id);
+      if (e?.type === 'calmark_watch') { await checkWatch(s, e); return 1; }
+      if (e?.type === 'message') { await messageDue(s, e); return 1; }
+      if (e) await s.update('errands', e.id, { next_check_at: null });
+      return 0;
+    });
   }
   return n;
 }
@@ -288,7 +296,8 @@ app.use('*', async (c, next) => {
   if (!u) return c.json({ error: 'Нужен вход' }, 401);
   if (u.mfaRequired) return c.json({ error: 'Нужен код подтверждения', mfa_required: true }, 401);
   c.set('store', getStore().forUser(u.id, u.token));
-  await next();
+  // Дальше всё — на ключах ИИ этого пользователя (свои или сервера, если он владелец)
+  await withUserAi(u.id, () => next(), u.email);
 });
 
 // Личные ключи (Siri, календарь)
@@ -398,12 +407,47 @@ app.post('/push/test', async (c) => {
   return c.json({ delivered: n });
 });
 
-app.get('/me', async (c) =>
-  c.json({
-    settings: await c.get('store').getSettings(),
+app.get('/me', async (c) => {
+  const s = c.get('store');
+  const ai = await aiKeysFor(s.userId);
+  return c.json({
+    settings: await s.getSettings(),
     keys: { anthropic: keyFingerprint(config.anthropicKey), openai: keyFingerprint(config.openaiKey) },
-  }),
-);
+    // Чьими ключами работает ИИ: own — свои, server — владельца, none — нет (только локальный разбор и голос iPhone)
+    ai: ai.source,
+    // Серверные распознавание и голос — с ключами этого пользователя
+    voice: { stt: sttAvailable(), tts: ttsAvailable() },
+  });
+});
+
+// Свои ключи ИИ: показываем только начало и конец, сам ключ клиенту не отдаём никогда
+app.get('/ai-keys', async (c) => {
+  const s = c.get('store');
+  const row = await getStore().getUserKeys(s.userId).catch(() => null);
+  const ai = await aiKeysFor(s.userId);
+  return c.json({
+    canStore: canStoreKeys(),
+    anthropic: maskKey(decryptKey(row?.anthropic_enc)), openai: maskKey(decryptKey(row?.openai_enc)),
+    using: ai.source,
+  });
+});
+app.put('/ai-keys', async (c) => {
+  const b = z.object({ anthropic: z.string().trim().max(300).nullable().optional(), openai: z.string().trim().max(300).nullable().optional() }).parse(await c.req.json());
+  if (!canStoreKeys()) return c.json({ error: 'На сервере не задан KEYS_SECRET — сохранить ключ нельзя' }, 400);
+  const userId = c.get('store').userId;
+  const patch: Record<string, string | null> = {};
+  for (const kind of ['anthropic', 'openai'] as const) {
+    const v = b[kind];
+    if (v === undefined) continue;
+    if (v === null || v === '') { patch[`${kind}_enc`] = null; continue; }
+    const err = await checkKey(kind, v);
+    if (err) return c.json({ error: err }, 400);
+    patch[`${kind}_enc`] = encryptKey(v);
+  }
+  await getStore().setUserKeys(userId, patch);
+  forgetAiKeys(userId);
+  return c.json({ ok: true });
+});
 
 const SettingsSchema = z.object({
   assistant_name: z.string().min(1).max(40),

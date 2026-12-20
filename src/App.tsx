@@ -23,6 +23,8 @@ export type Page = Tab | 'wishes' | 'recipes' | 'birthdays' | 'notes' | 'setting
 type GotoTarget = Page | 'errands' | 'messages';
 
 interface Ctx {
+  ai: AiSource | null;
+  reloadMe: () => Promise<unknown>;
   cfg: AppConfig;
   settings: Settings;
   setSettings: (s: Settings) => void;
@@ -37,6 +39,8 @@ interface Ctx {
 }
 const AppCtx = createContext<Ctx>(null as any);
 export const useApp = () => useContext(AppCtx);
+
+export type AiSource = { anthropic: 'own' | 'server' | 'none'; openai: 'own' | 'server' | 'none' };
 
 export function App() {
   const [cfg, setCfg] = useState<AppConfig | null>(null);
@@ -82,7 +86,7 @@ function Login({ cfg, onDone }: { cfg: AppConfig; onDone: () => void }) {
   );
 }
 
-function Shell({ cfg }: { cfg: AppConfig }) {
+function Shell({ cfg: baseCfg }: { cfg: AppConfig }) {
   const [page, setPage] = useState<Page>('today');
   const [arg, setArg] = useState<string | undefined>();
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -92,8 +96,13 @@ function Shell({ cfg }: { cfg: AppConfig }) {
   const [toastMsg, setToastMsg] = useState('');
   const [attention, setAttention] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  // Чьими ключами работает ИИ у этого пользователя; без ключа OpenAI — распознавание Safari и голос iPhone
+  const [ai, setAi] = useState<AiSource | null>(null);
+  const [voiceCaps, setVoiceCaps] = useState<{ stt: boolean; tts: boolean } | null>(null);
+  const cfg: AppConfig = voiceCaps ? { ...baseCfg, serverStt: voiceCaps.stt, serverTts: voiceCaps.tts } : baseCfg;
 
-  useEffect(() => { apiSWR<{ settings: Settings }>('/me', (r) => { setSettings(r.settings); setLoaded(true); }).catch(() => {}); }, []);
+  const loadMe = useCallback(() => apiSWR<{ settings: Settings; ai?: AiSource; voice?: { stt: boolean; tts: boolean } }>('/me', (r) => { setSettings(r.settings); if (r.ai) setAi(r.ai); if (r.voice) setVoiceCaps(r.voice); setLoaded(true); }).catch(() => {}), []);
+  useEffect(() => { void loadMe(); }, [loadMe]);
   useEffect(() => {
     apiSWR<{ errands: any[] }>('/errands', (r) => setAttention(r.errands.filter((e) => ['needs_confirmation', 'needs_user_action', 'slot_found'].includes(e.status)).length)).catch(() => {});
   }, [version]);
@@ -131,7 +140,7 @@ function Shell({ cfg }: { cfg: AppConfig }) {
     cfg, settings, setSettings, version, refresh: () => setVersion((v) => v + 1),
     openAssistant: (o) => setVoice({ voice: !!o?.voice }),
     openEvent: (ev) => { if (ev.id?.startsWith('p:')) return; if (ev.id?.startsWith('bday:')) goto('birthdays'); else setEditing(ev); },
-    goto, toast, attention, setAttention,
+    goto, toast, attention, setAttention, ai, reloadMe: loadMe,
   };
   const startVoice = () => { unlockSpeech(); preStartVoice(voiceMode(cfg.serverStt)); setVoice({ voice: true }); };
   const tab: Tab = page === 'today' || page === 'calendar' || page === 'tasks' ? page : 'more';

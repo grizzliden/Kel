@@ -1,5 +1,6 @@
 // Конфигурация из переменных окружения. Ключи живут только на сервере.
 import type { IntegrationStatus } from '../shared/types.js';
+import { currentAi } from './aiKeys.js';
 
 // Пробелы, переносы и случайные кавычки вокруг значения отбрасываются.
 const env = (k: string) => (process.env[k] ?? '').trim().replace(/^["'`]+|["'`]+$/g, '').trim();
@@ -16,12 +17,13 @@ export const config = {
   get dataFile() { return env('DATA_FILE') || 'data/db.json'; },
   get useSupabase() { return !!(this.supabaseUrl && this.supabaseAnonKey); },
   // ИИ
-  get anthropicKey() { return env('ANTHROPIC_API_KEY'); },
+  // Ключи ИИ — того, чья это работа (свои или сервера), см. aiKeys.ts
+  get anthropicKey() { const c = currentAi(); return c ? c.anthropic : env('ANTHROPIC_API_KEY'); },
   /** 'auto' — модель по сложности задачи; иначе фиксированная модель для всего. */
   get assistantModel() { return env('ASSISTANT_MODEL') || 'auto'; },
   get assistantEffort() { return (env('ASSISTANT_EFFORT') || '') as '' | 'low' | 'medium' | 'high'; },
   /** Сколько скриншотов в сутки разбирать при проходе по всей галерее (расходы на ИИ). */
-  get wishScanPerDay() { return Math.max(1, Number(env('WISH_SCAN_PER_DAY') || 800)); },
+  get wishScanPerDay() { return Math.max(1, Number(env('WISH_SCAN_PER_DAY') || 3000)); },
   modelFor(tier: 'easy' | 'medium' | 'hard'): string {
     if (this.assistantModel !== 'auto') return this.assistantModel;
     return {
@@ -34,7 +36,7 @@ export const config = {
     return this.assistantEffort || ({ easy: 'low', medium: 'low', hard: 'medium' } as const)[tier];
   },
   // Распознавание речи
-  get openaiKey() { return env('OPENAI_API_KEY'); },
+  get openaiKey() { const c = currentAi(); return c ? c.openai : env('OPENAI_API_KEY'); },
   get sttModel() { return env('STT_MODEL') || 'gpt-4o-transcribe'; },
   get sttTestText() { return env('STT_TEST_TEXT'); },
   // Телефония

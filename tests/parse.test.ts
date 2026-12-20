@@ -83,6 +83,6 @@ import { explainAiError } from '../server/assistant/index.js';
 describe('понятные ошибки ИИ', () => {
   it('401 из текста ошибки', () => {
     const e = new Error('401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}');
-    expect(explainAiError(e)).toMatch(/ключ ANTHROPIC_API_KEY не принят/);
+    expect(explainAiError(e)).toMatch(/ключ Claude не принят/);
   });
 });

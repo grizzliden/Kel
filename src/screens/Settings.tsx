@@ -5,6 +5,7 @@ import { ModeChip } from '../components/Bits';
 import { SiriAndCalendar } from '../components/Integrations';
 import { PartnerSettings } from '../components/Partner';
 import { MfaSettings } from '../components/Mfa';
+import { AiKeys } from '../components/AiKeys';
 import { VehiclesEditor } from '../components/Vehicles';
 import { Avatar, SubHead } from '../components/Ui';
 import { api, post, signOut } from '../lib/api';
@@ -77,6 +78,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
         )}
         <label className="lrow"><span className="main">Озвучивать ответы на голосовые команды</span><input type="checkbox" checked={s.speak_replies} onChange={(e) => upd('speak_replies', e.target.checked)} style={{ width: 24, height: 24 }} /></label>
       </div>
+      <AiKeys />
       <div className="box">
         <h2>Уведомления</h2>
         <p className="sub" style={{ margin: '0 0 8px' }}>

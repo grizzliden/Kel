@@ -22,6 +22,8 @@ export interface UserStore {
   saveSettings(s: Settings): Promise<Settings>;
 }
 
+export interface UserKeysRow { anthropic_enc: string | null; openai_enc: string | null }
+
 export interface StoreFactory {
   readonly kind: 'supabase' | 'file' | 'memory';
   /** Запросы от имени пользователя (в Supabase — с его JWT, работает RLS). */
@@ -44,6 +46,11 @@ export interface StoreFactory {
   getSecret(key: string): Promise<string | null>;
   /** Сохранить секрет, если его ещё нет; возвращает итоговое значение. */
   setSecretOnce(key: string, value: string): Promise<string>;
+  /** Зашифрованные ключи ИИ пользователя (только сервер). */
+  getUserKeys(userId: string): Promise<UserKeysRow | null>;
+  setUserKeys(userId: string, patch: Partial<UserKeysRow>): Promise<void>;
+  /** Email пользователя (для фоновых задач: чьими ключами платить). */
+  userEmail(userId: string): Promise<string | null>;
   /** Поиск поручения по id без пользователя — только для вебхуков с проверенной подписью. */
   errandOwner(errandId: string): Promise<string | null>;
 }

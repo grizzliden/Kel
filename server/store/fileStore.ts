@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DEFAULT_SETTINGS, type Settings } from '../../shared/types.js';
-import { matches, TABLE_DEFAULTS, type Query, type StoreFactory, type Table, type UserStore } from './types.js';
+import { matches, TABLE_DEFAULTS, type Query, type StoreFactory, type Table, type UserStore, type UserKeysRow } from './types.js';
 
 interface DB {
-  events: any[]; tasks: any[]; errands: any[]; messages: any[]; attachments: any[]; push_subs: any[]; api_tokens: any[]; recipes: any[]; wishes: any[];
+  events: any[]; tasks: any[]; errands: any[]; messages: any[]; attachments: any[]; push_subs: any[]; api_tokens: any[]; recipes: any[]; wishes: any[]; userKeys?: Record<string, UserKeysRow>;
   profiles: Record<string, Settings>;
   secrets: Record<string, string>;
 }
@@ -111,6 +111,17 @@ export function createFileStore(file: string | null): StoreFactory {
     },
     async getSecret(key) {
       return db.secrets[key] ?? null;
+    },
+    async getUserKeys(userId) {
+      return db.userKeys?.[userId] ?? null;
+    },
+    async setUserKeys(userId, patch) {
+      db.userKeys ??= {};
+      db.userKeys[userId] = { ...{ anthropic_enc: null, openai_enc: null }, ...db.userKeys[userId], ...patch } as UserKeysRow;
+      persist();
+    },
+    async userEmail() {
+      return null; // локальный режим — один пользователь
     },
     async setSecretOnce(key, value) {
       db.secrets[key] ??= value;

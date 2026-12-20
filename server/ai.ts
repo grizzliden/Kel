@@ -2,11 +2,14 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { config } from './config.js';
 
-let client: Anthropic | null = null;
+// Клиент на каждый ключ (у пользователей могут быть свои ключи)
+const clients = new Map<string, Anthropic>();
 export function claude(): Anthropic {
-  if (!config.anthropicKey) throw new Error('ANTHROPIC_API_KEY не задан');
-  client ??= new Anthropic({ apiKey: config.anthropicKey });
-  return client;
+  const key = config.anthropicKey;
+  if (!key) throw new Error('Нет ключа Claude: добавьте свой в «Настройки → Ключи ИИ»');
+  let c = clients.get(key);
+  if (!c) { if (clients.size > 20) clients.clear(); c = new Anthropic({ apiKey: key }); clients.set(key, c); }
+  return c;
 }
 
 export type BetaParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;

@@ -73,7 +73,7 @@ describe('рецепты в приложении', () => {
     // без ИИ ссылку не разобрать — понятная ошибка, без похода нашего сервера по ссылке
     const bad = await app.request('/api/recipes/import', { method: 'POST', headers: h, body: JSON.stringify({ url: 'https://example.com/r' }) });
     expect(bad.status).toBe(400);
-    expect((await bad.json()).error).toMatch(/нужен ИИ/);
+    expect((await bad.json()).error).toMatch(/нужен ключ Claude/);
     await app.request(`/api/recipes/${recipe.id}`, { method: 'DELETE', headers: h });
     expect((await (await app.request('/api/recipes', { headers: h })).json()).recipes).toHaveLength(0);
     expect((await s.list<Task>('tasks')).length).toBe(0); // другой пользователь (u1) не видит чужого

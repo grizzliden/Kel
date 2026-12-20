@@ -46,6 +46,7 @@ export const LIMITS: Record<string, [number, number]> = {
   '/api/partner/accept': [5, 3_600_000],
   '/api/partner/invite': [10, 3_600_000],
   '/api/tokens': [20, 3_600_000],
+  '/api/ai-keys': [60, 3_600_000],
   '/api/push/test': [10, 60_000],
   '/api/ical': [60, 60_000],
 };

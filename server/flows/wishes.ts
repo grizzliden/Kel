@@ -32,7 +32,7 @@ title — название в оригинале (фильм — как изве
 export type IngestResult = { saved: Wish } | { duplicate: Wish } | { skipped: true };
 
 export async function classifyScreenshot(base64: string, mime: string): Promise<(WishDraft & { relevant: boolean }) | null> {
-  if (!config.anthropicKey) throw new Error('Разбор скриншотов требует ИИ (ANTHROPIC_API_KEY)');
+  if (!config.anthropicKey) throw new Error('Для разбора скриншотов нужен ключ Claude: «Настройки → Ключи ИИ»');
   const x = await askJSON<WishDraft & { relevant: boolean }>({
     system: SYSTEM,
     content: [{ type: 'image', source: { type: 'base64', media_type: mime as any, data: base64 } }, { type: 'text', text: 'Что здесь?' }],

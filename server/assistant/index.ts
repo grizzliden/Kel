@@ -19,7 +19,7 @@ export function explainAiError(e: any): string {
   const status = e?.status ?? e?.cause?.status ?? Number(String(e?.message ?? '').match(/^(\d{3})\b/)?.[1] ?? 0);
   const raw = String(e?.message ?? '');
   const msg = String(e?.error?.error?.message ?? raw.match(/"message":"([^"]+)"/)?.[1] ?? raw).slice(0, 160);
-  if (status === 401) return 'ключ ANTHROPIC_API_KEY не принят — проверьте, что он начинается на sk-ant- и скопирован целиком';
+  if (status === 401) return 'ключ Claude не принят — проверьте его в «Настройки → Ключи ИИ» (начинается на sk-ant-, скопирован целиком)';
   if (status === 403) return 'у ключа нет доступа к API';
   if (/credit balance|billing|purchase credits/i.test(msg)) return 'на счёте Anthropic нет средств — пополните Billing в console.anthropic.com';
   if (status === 404) return `модель недоступна для вашего ключа: ${msg}`;

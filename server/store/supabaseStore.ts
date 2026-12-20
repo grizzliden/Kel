@@ -110,6 +110,19 @@ export function createSupabaseStore(cfg: Cfg): StoreFactory {
       if (error) return []; // миграция 0004 ещё не применена
       return data ?? [];
     },
+    async getUserKeys(userId) {
+      const { data, error } = await needService().from('user_ai_keys').select('anthropic_enc, openai_enc').eq('user_id', userId).maybeSingle();
+      if (error) throw new Error(error.message);
+      return data ?? null;
+    },
+    async setUserKeys(userId, patch) {
+      const { error } = await needService().from('user_ai_keys').upsert({ user_id: userId, ...patch, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+      if (error) throw new Error(error.message);
+    },
+    async userEmail(userId) {
+      const { data, error } = await needService().auth.admin.getUserById(userId);
+      return error ? null : data.user?.email ?? null;
+    },
     async getSecret(key) {
       const { data, error } = await needService().from('app_secrets').select('value').eq('key', key).maybeSingle();
       if (error) throw new Error(error.message);

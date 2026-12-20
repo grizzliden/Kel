@@ -14,13 +14,13 @@ async function withUser(u: { email: string; aal: string; hasMfa: boolean }) {
 
 describe('двухфакторный вход', () => {
   it('без второго фактора — обычный вход', async () => {
-    expect(await withUser({ email: 'me@example.com', aal: 'aal1', hasMfa: false })).toEqual({ id: 'u1', token: 't' });
+    expect(await withUser({ email: 'me@example.com', aal: 'aal1', hasMfa: false })).toEqual({ id: 'u1', token: 't', email: 'me@example.com' });
   });
   it('фактор подключён, но вход только по паролю — нужен код', async () => {
     expect(await withUser({ email: 'me@example.com', aal: 'aal1', hasMfa: true })).toMatchObject({ mfaRequired: true });
   });
   it('пароль + код — пускаем', async () => {
-    expect(await withUser({ email: 'me@example.com', aal: 'aal2', hasMfa: true })).toEqual({ id: 'u1', token: 't' });
+    expect(await withUser({ email: 'me@example.com', aal: 'aal2', hasMfa: true })).toEqual({ id: 'u1', token: 't', email: 'me@example.com' });
   });
   it('чужой email не пускаем даже с кодом', async () => {
     expect(await withUser({ email: 'other@example.com', aal: 'aal2', hasMfa: true })).toBeNull();

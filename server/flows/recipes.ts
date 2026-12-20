@@ -42,7 +42,7 @@ export async function extractRecipe(input: { text?: string; image_base64?: strin
   const url = input.url && /^https?:\/\//i.test(input.url) ? input.url.slice(0, 500) : null;
   if (!config.anthropicKey) {
     if (input.text) return parseRecipeText(input.text);
-    throw new Error('Для разбора фото и ссылок нужен ИИ (ANTHROPIC_API_KEY). Текст рецепта можно вставить.');
+    throw new Error('Для разбора фото и ссылок нужен ключ Claude («Настройки → Ключи ИИ»). Текст рецепта можно вставить.');
   }
   let content: Anthropic.Beta.Messages.BetaContentBlockParam[];
   if (input.image_base64) {
