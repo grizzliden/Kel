@@ -403,7 +403,7 @@ app.post('/push/subscribe', async (c) => {
   return c.json({ ok: true });
 });
 app.post('/push/test', async (c) => {
-  const n = await notify(c.get('store').userId, { title: 'Кэл', body: 'Уведомления работают 👍', url: '/', tag: 'test' });
+  const n = await notify(c.get('store').userId, { title: 'Проверка', body: 'Уведомления работают 👍', url: '/', tag: 'test' });
   return c.json({ delivered: n });
 });
 
